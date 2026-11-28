@@ -1,12 +1,12 @@
 // Code Viva: 6 spoken questions about the repo, voice-only answers.
-import { h, mount, clear, say, uuid, errorText } from './dom.js';
+import { h, mount, clear, say, uuid, errorText, icon } from './dom.js';
 import { api } from './api.js';
 import { Recorder } from './recorder.js';
 import { LiveSTT, sttSupported, LANGS } from './stt-live.js';
 import * as tts from './tts.js';
 import { detectCommand } from './commands.js';
 import { createCodeView, citeLabel } from './codeview.js';
-import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, chip, keywordPanel, VERDICT_LABEL, STATUS_LABEL } from './ui.js';
+import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, keywordPanel, verdict, claimItem, VERDICT_LABEL } from './ui.js';
 
 const MIC_LABEL = { idle: 'Tap to answer', speaking: 'Tap to interrupt and answer', recording: 'Tap to stop', busy: 'Please wait' };
 
@@ -28,6 +28,7 @@ export function runViva({ root, bundle, config, state, go }) {
   // ---- DOM ----
   const cv = createCodeView(bundle.files);
   const progress = h('p', { class: 'progress' });
+  const segbar = h('div', { class: 'segbar', 'aria-hidden': 'true' });
   const qBox = h('h1', { class: 'question' });
   const notice = h('p', { class: 'notice', hidden: true });
   const liveBox = h('p', { class: 'live', 'aria-label': 'Live transcript' });
@@ -35,19 +36,26 @@ export function runViva({ root, bundle, config, state, go }) {
   const countdown = h('div', { class: 'countdown', hidden: true, 'aria-hidden': 'true' });
   const canvas = h('canvas', { class: 'wave', 'aria-hidden': 'true' });
   const micLabel = h('span', { class: 'miclabel' });
-  const mic = h('button', { class: 'mic', type: 'button', 'aria-label': 'Record answer', onclick: onMic }, h('span', { class: 'micicon', 'aria-hidden': 'true' }));
+  const mic = h('button', { class: 'mic', type: 'button', 'aria-label': 'Record answer', onclick: onMic },
+    icon('mic', 'icon i-mic'), icon('stop', 'icon i-stop'));
   const langSel = h('select', { 'aria-label': 'Speech language', onchange: (e) => { state.lang = e.target.value; } },
     LANGS.map(([v, t]) => h('option', { value: v, selected: v === state.lang }, t)));
   const quick = h('div', { class: 'quick' },
-    h('button', { class: 'btn small', type: 'button', onclick: () => command('repeat') }, 'Repeat'),
-    h('button', { class: 'btn small', type: 'button', onclick: () => command('slower') }, 'Slower'),
-    h('button', { class: 'btn small', type: 'button', onclick: () => command('skip') }, 'Skip'),
-    h('button', { class: 'btn small', type: 'button', onclick: () => command('idk') }, 'I don\'t know'));
+    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('repeat') }, 'Repeat'),
+    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('slower') }, 'Slower'),
+    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('skip') }, 'Skip'),
+    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('idk') }, 'I don\'t know'));
+  const dock = h('div', { class: 'dock' },
+    h('div', { class: 'dock-in' },
+      h('div', { class: 'dock-wave' }, canvas, countdown),
+      h('div', { class: 'dock-mic' }, mic, micLabel),
+      sttSupported ? null : h('p', { class: 'dock-note' }, 'No live transcript on this browser'),
+      quick));
 
   mount(root,
     h('div', { class: 'viva' },
-      progress, cv.el, qBox, notice, liveBox, panel,
-      h('div', { class: 'micbar' }, countdown, canvas, mic, micLabel, h('div', { class: 'micopts' }, langSel, sttSupported ? null : h('span', { class: 'muted small' }, 'No live transcript on this browser')), quick)));
+      h('div', { class: 'viva-meta' }, h('div', { class: 'viva-prog' }, progress, segbar), langSel),
+      qBox, notice, cv.el, liveBox, panel, dock));
 
   // Space = mic (unless a control has focus, where Space already means "press")
   const onKey = (e) => {
@@ -58,7 +66,7 @@ export function runViva({ root, bundle, config, state, go }) {
 
   function setPhase(p) {
     phase = p;
-    mic.dataset.phase = p;
+    mic.dataset.phase = p; dock.dataset.phase = p;
     mic.disabled = p === 'busy';
     micLabel.textContent = MIC_LABEL[p];
     mic.setAttribute('aria-label', MIC_LABEL[p]);
@@ -81,6 +89,7 @@ export function runViva({ root, bundle, config, state, go }) {
     const q = question(); const token = ++askToken;
     kind = 'main'; retried = false; promptText = q.text;
     progress.textContent = `Question ${qi + 1} of ${bundle.questions.length}`;
+    clear(segbar); bundle.questions.forEach((_, i) => segbar.append(h('i', { class: i < qi ? 'done' : i === qi ? 'cur' : '' })));
     qBox.textContent = q.text; note(null); liveBox.textContent = ''; clear(panel);
     cv.show(q.file, [q]);
     say(`Question ${qi + 1}. ${q.text}`);
@@ -189,19 +198,18 @@ export function runViva({ root, bundle, config, state, go }) {
     const { getRecording } = await import('./idb.js');
     const recd = await getRecording(turnId);
     const expl = q.explanation;
-    const speakBtn = expl ? h('button', { class: 'btn', type: 'button', onclick: () => tts.speak(expl) }, 'Hear it') : null;
+    const speakBtn = expl ? h('button', { class: 'btn', type: 'button', onclick: () => tts.speak(expl) }, icon('speaker'), 'Hear it') : null;
     let player = null;
     cv.show(q.file, [q]);
-    mount(panel, h('section', { class: 'card compare' },
+    mount(panel, h('section', { class: 'sheet compare' },
       h('h2', {}, 'Compare with the sample answer'),
       h('p', { class: 'note' }, 'AI grading is not available, so there is no score. Listen to yourself, then compare with the model answer and the highlighted lines.'),
       recd && recd.blob ? h('button', { class: 'btn', type: 'button', onclick: () => {
         if (!player) player = new Audio(URL.createObjectURL(recd.blob));
         player.currentTime = 0; player.play().catch(() => {});
-      } }, 'Play your recording') : null,
+      } }, icon('play'), 'Play your recording') : null,
       transcript ? h('blockquote', { class: 'transcript' }, transcript) : null,
-      expl ? h('div', {}, h('h3', {}, 'Model answer'), h('p', {}, expl), speakBtn,
-        citeButtons(q.explanationCitations))
+      expl ? [h('h3', {}, 'Model answer'), h('p', { class: 'feedback' }, expl), citeButtons(q.explanationCitations), speakBtn]
         : h('p', {}, 'There is no written model answer for this repo. Read the highlighted lines and check that you covered what they do and why.'),
       nextBtn()));
     turns.push({ turnId, question: promptQuestion(q), transcript, result: null, mode: 'compare' });
@@ -232,30 +240,31 @@ export function runViva({ root, bundle, config, state, go }) {
   function showResult(r, isFU) {
     const q = question();
     const kw = r.method === 'keyword';
-    const claims = kw ? [] : (r.claims || []).map((c) => h('li', {}, chip(c.status, STATUS_LABEL[c.status] || c.status), ' ', c.text, ' ', citeButtons(c.citations)));
+    const claims = kw ? [] : (r.claims || []).map((c) => claimItem(c, citeButtons(c.citations)));
     const allCites = (r.claims || []).flatMap((c) => c.citations || []).filter((c) => c.file === q.file);
     if (allCites.length) cv.show(q.file, allCites);
-    mount(panel, h('section', { class: 'card result' },
-      chip(r.verdict, VERDICT_LABEL[r.verdict] || r.verdict),
+    mount(panel, h('section', { class: 'sheet result' },
+      verdict(r.verdict),
       keywordPanel(r),
-      r.feedback ? h('p', {}, r.feedback) : null,
+      r.feedback ? h('p', { class: 'feedback' }, r.feedback) : null,
       claims.length ? h('ul', { class: 'claims' }, claims) : null,
-      kw && q.explanation ? h('div', { class: 'compare' }, h('h3', {}, 'Compare with the sample answer'), h('p', {}, q.explanation),
-        h('button', { class: 'btn', type: 'button', onclick: () => tts.speak(q.explanation) }, 'Hear it'), citeButtons(q.explanationCitations))
+      kw && q.explanation ? [h('h3', {}, 'Compare with the sample answer'), h('p', { class: 'feedback' }, q.explanation), citeButtons(q.explanationCitations),
+        h('button', { class: 'btn', type: 'button', onclick: () => tts.speak(q.explanation) }, icon('speaker'), 'Hear it')]
         : (r.citedExplanation ? h('details', {}, h('summary', {}, 'Cited explanation'), h('p', {}, r.citedExplanation)) : null),
       (!r.followUp || followUpUsed || isFU) ? nextBtn() : null));
     say(`Result: ${VERDICT_LABEL[r.verdict] || r.verdict}. ${r.feedback || ''}`);
     if (r.followUp && !followUpUsed && !isFU) { // exactly one follow-up per session
       followUpUsed = true; kind = 'followup'; promptText = r.followUp;
       qBox.textContent = r.followUp;
-      panel.firstChild.append(h('p', { class: 'followup' }, 'Follow-up: ', r.followUp), h('p', { class: 'muted small' }, 'Tap the mic to answer the follow-up.'));
+      panel.firstChild.append(h('div', { class: 'followup' }, h('p', { class: 'muted' }, 'Follow-up question'), h('strong', {}, r.followUp),
+        h('p', { class: 'muted small' }, 'Tap the mic to answer it.')));
       speakPrompt(r.followUp, 1.0);
     } else setPhase('idle');
   }
 
   function nextBtn() {
     const last = qi === bundle.questions.length - 1;
-    return h('button', { class: 'btn primary', type: 'button', onclick: next }, last ? 'Finish and see report' : 'Next question');
+    return h('button', { class: 'btn primary big wide', type: 'button', onclick: next }, last ? 'Finish and see report' : 'Next question');
   }
 
   async function next() {
@@ -287,7 +296,7 @@ export function runViva({ root, bundle, config, state, go }) {
       if (!retried && kind === 'main') {
         retried = true;
         const hint = hintFor(q);
-        mount(panel, h('section', { class: 'card hint' }, h('h2', {}, 'Hint'), h('p', {}, hint), h('p', { class: 'muted small' }, 'Tap the mic and try once more.')));
+        mount(panel, h('section', { class: 'sheet hint' }, h('h2', {}, 'Hint'), h('p', { class: 'feedback' }, hint), h('p', { class: 'muted small' }, 'Tap the mic and try once more.')));
         say('Hint. ' + hint); await speakPrompt('Here is a hint. ' + hint, 1.0); return;
       }
       const turnId = uuid();
@@ -303,7 +312,7 @@ export function runViva({ root, bundle, config, state, go }) {
   }
 
   function errBox(e, retry) {
-    return h('section', { class: 'card warn', role: 'alert' }, h('p', {}, errorText(e)), h('button', { class: 'btn primary', type: 'button', onclick: retry }, 'Try again'));
+    return h('section', { class: 'sheet warn', role: 'alert' }, h('p', { class: 'err' }, errorText(e)), h('button', { class: 'btn primary', type: 'button', onclick: retry }, 'Try again'));
   }
 
   return function cleanup() {

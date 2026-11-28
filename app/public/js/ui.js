@@ -1,5 +1,5 @@
 // Shared UI pieces used by viva, pitch and the router.
-import { h, sleep } from './dom.js';
+import { h, sleep, icon } from './dom.js';
 import { api } from './api.js';
 import * as idb from './idb.js';
 
@@ -7,22 +7,22 @@ import * as idb from './idb.js';
 export function micErrorPanel(err, retry) {
   const code = err && err.code;
   if (code === 'insecure') {
-    return h('section', { class: 'card warn', role: 'alert' },
+    return h('section', { class: 'sheet warn', role: 'alert' },
       h('h2', {}, 'Microphone needs HTTPS'),
-      h('p', {}, 'Browsers only allow microphone access on secure pages. This page was opened over plain http from another device (for example your laptop\'s LAN address).'),
-      h('p', {}, 'Ask whoever runs the server to start the optional HTTPS profile: ', h('code', {}, 'docker compose --profile https up'), ', then open ', h('code', {}, 'https://<computer-ip>'), ' on your phone and accept the certificate warning once.'));
+      h('p', {}, 'Browsers only allow the microphone on secure pages. This page was opened over plain http from another device, for example from your laptop\'s LAN address.'),
+      h('p', {}, 'Ask whoever runs the server to start the HTTPS profile with ', h('code', {}, 'docker compose --profile https up'), '. Then open ', h('code', {}, 'https://<computer-ip>'), ' on your phone and accept the certificate warning once.'));
   }
   if (code === 'denied') return denied(retry);
-  return h('section', { class: 'card warn', role: 'alert' },
+  return h('section', { class: 'sheet warn', role: 'alert' },
     h('h2', {}, code === 'nomic' ? 'No microphone found' : 'Microphone problem'),
     h('p', {}, (err && err.message) || 'Could not start recording.'),
     retry && h('button', { class: 'btn', type: 'button', onclick: retry }, 'Retry'));
 }
 
 function denied(retry) {
-  return h('section', { class: 'card warn', role: 'alert' },
+  return h('section', { class: 'sheet warn', role: 'alert' },
     h('h2', {}, 'Microphone is blocked'),
-    h('p', {}, 'This app is voice-only, so it needs the microphone. On Android Chrome:'),
+    h('p', {}, 'Answers are spoken, so the app needs your microphone. On Android Chrome:'),
     h('ol', { class: 'steps' },
       h('li', {}, 'Tap the lock icon (or the tune icon) at the left of the address bar.'),
       h('li', {}, 'Tap Permissions.'),
@@ -39,7 +39,7 @@ export function audioFor(blob) {
 }
 
 /**
- * Transcript confirm step: Play / Re-record / Keep. `attention` highlights the card
+ * Transcript confirm step: Play / Re-record / Keep. `attention` highlights the sheet
  * (low confidence, or speech detected but empty transcript).
  */
 export function confirmPanel({ transcript, blob, attention, note, onRerecord, onKeep, keepLabel = 'Keep' }) {
@@ -48,13 +48,13 @@ export function confirmPanel({ transcript, blob, attention, note, onRerecord, on
     if (!blob) return;
     if (!player) player = new Audio(URL.createObjectURL(blob));
     player.currentTime = 0; player.play().catch(() => {});
-  } }, 'Play');
+  } }, icon('play'), 'Play');
   const empty = !transcript || !transcript.trim();
-  return h('section', { class: 'card confirm' + (attention ? ' attention' : ''), 'aria-label': 'Confirm your answer' },
+  return h('section', { class: 'sheet confirm' + (attention ? ' attention' : ''), 'aria-label': 'Confirm your answer' },
     h('h2', {}, 'Did we hear you right?'),
-    h('blockquote', { class: 'transcript' + (empty ? ' empty' : '') }, empty ? '(no words picked up)' : transcript),
+    h('blockquote', { class: 'transcript' + (empty ? ' empty' : '') }, empty ? 'No words picked up' : transcript),
     note && h('p', { class: 'note' }, note),
-    h('div', { class: 'row' },
+    h('div', { class: 'actions' },
       play,
       h('button', { class: 'btn', type: 'button', onclick: () => { if (player) player.pause(); onRerecord(); } }, 'Re-record'),
       h('button', { class: 'btn primary', type: 'button', onclick: () => { if (player) player.pause(); onKeep(); } }, keepLabel)));
@@ -118,10 +118,21 @@ export const STATUS_LABEL = {
 /** Banner + concept checklist for keyword-method grades (no AI, no score). Returns null for other grades. */
 export function keywordPanel(r) {
   if (!r || r.method !== 'keyword') return null;
-  const items = (r.claims || []).map((c) => h('li', {}, chip(c.status === 'supported' ? 'supported' : 'unsure', c.status === 'supported' ? '✓' : 'missing'), ' ', c.text));
+  const items = (r.claims || []).map((c) => {
+    const found = c.status === 'supported';
+    return h('li', {}, chip(found ? 'supported' : 'unsure', found ? 'Found' : 'Missing'), h('span', { class: 'claim-text' }, c.text));
+  });
   return h('div', { class: 'keyword-check' },
     h('p', { class: 'kw-banner', role: 'note' }, h('strong', {}, r.label || 'Keyword check, not AI grading'), '. It looks for key words only and cannot judge meaning.'),
-    items.length ? h('ul', { class: 'claims concepts' }, items) : null);
+    items.length ? h('ul', { class: 'claims' }, items) : null);
 }
 
 export function chip(kind, text) { return h('span', { class: 'chip ' + kind }, text); }
+
+/** Large verdict line with its status glyph. */
+export function verdict(v, label) { return h('p', { class: 'verdict ' + v }, label || VERDICT_LABEL[v] || v); }
+
+/** One claim: status, the claim in plain text, then the lines that back it. */
+export function claimItem(c, cites) {
+  return h('li', {}, chip(c.status, STATUS_LABEL[c.status] || c.status), h('p', { class: 'claim-text' }, c.text), cites || null);
+}

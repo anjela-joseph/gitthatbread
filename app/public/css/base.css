@@ -1,0 +1,118 @@
+/* Fonts, tokens, reset, type, page shell.
+   Fonts are self-hosted (no CDN; works offline on LAN). Licences: /fonts/OFL-*.txt */
+@font-face {
+  font-family: "Fraunces GTB"; font-style: normal; font-weight: 500 900; font-display: swap;
+  src: url("../fonts/fraunces-soft.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url("../fonts/atkinson-next.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Next"; font-style: italic; font-weight: 200 800; font-display: swap;
+  src: url("../fonts/atkinson-next-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Rye loaf at night. Gold marks only the next action and cited lines; ember only while recording. */
+  --rye: #261a12;       /* page */
+  --crust: #33241a;     /* panels, dock */
+  --crust-hi: #3f2d20;  /* hover */
+  --char: #1a110b;      /* sunken: code, inputs, tracks */
+  --seam: #4d3a2b;      /* hairlines */
+  --seam-hi: #6a523e;   /* control borders */
+  --crumb: #f4e7d0;     /* text */
+  --flour: #c9b394;     /* secondary text */
+  --husk: #a8916f;      /* tertiary text, still 4.5:1 on crust */
+  --gold: #eda843;
+  --gold-hi: #f7bd5f;
+  --gold-ink: #2a1806;
+  --gold-wash: rgba(237, 168, 67, .16);
+  --ember: #f0573b;
+  /* status */
+  --sage: #a3d18c; --wheat: #e6cb7e; --rose: #f2907f; --sky: #a2c0e3;
+
+  --f-display: "Fraunces GTB", Georgia, "Noto Serif", serif;
+  --f-text: "Atkinson Next", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Malayalam", sans-serif;
+  --f-mono: ui-monospace, "Cascadia Mono", "Roboto Mono", "Droid Sans Mono", Menlo, Consolas, monospace;
+
+  /* classic scale */
+  --t-14: .875rem; --t-16: 1rem; --t-18: 1.125rem; --t-21: 1.3125rem; --t-24: 1.5rem;
+  --t-36: 2.25rem; --t-48: 3rem; --t-60: 3.75rem; --t-72: 4.5rem;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+  --r-board: 10px; --r-field: 14px; --r-sheet: 22px; --r-pill: 999px;
+  --tap: 56px;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--rye); }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh;
+  font: 400 var(--t-16)/1.55 var(--f-text); color: var(--crumb);
+  background: var(--rye);
+  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+h1, h2, h3 { margin: 0; font-family: var(--f-display); font-weight: 700; color: var(--crumb); text-wrap: balance; }
+h1 { font-size: var(--t-36); line-height: 1.1; letter-spacing: -.01em; }
+h2 { font-size: var(--t-24); line-height: 1.2; }
+h3 { font-size: var(--t-18); line-height: 1.3; }
+p, ul, ol, dl, blockquote, figure { margin: 0; }
+ul, ol { padding-left: 1.25rem; }
+li + li { margin-top: var(--sp-1); }
+a { color: var(--gold); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+a:hover { color: var(--gold-hi); }
+code { font-family: var(--f-mono); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: var(--sp-2); top: var(--sp-2); z-index: 50; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-field); background: var(--gold); color: var(--gold-ink); font-weight: 700; }
+[hidden] { display: none !important; }
+.muted { color: var(--flour); }
+.small { font-size: var(--t-14); }
+
+/* ---- shell ---- */
+.banner {
+  position: sticky; top: 0; z-index: 40; padding: var(--sp-3) var(--sp-4); text-align: center;
+  background: var(--wheat); color: var(--gold-ink); font-weight: 700;
+}
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  min-height: 64px; padding: 0 max(var(--sp-3), env(safe-area-inset-right)) 0 max(var(--sp-4), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--seam);
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap);
+  color: var(--crumb); text-decoration: none;
+  font: 800 var(--t-18)/1 var(--f-display); letter-spacing: -.01em;
+}
+.brand:hover { color: var(--crumb); }
+.brand .loaf { width: 30px; height: 23px; color: var(--gold); flex: none; }
+.topnav { display: flex; align-items: center; }
+.topnav a, .topnav .linkbtn {
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--sp-3);
+  color: var(--flour); text-decoration: none; font-weight: 700;
+}
+.topnav a:hover, .topnav .linkbtn:hover { color: var(--crumb); }
+#loginSlot { display: inline-flex; }
+.wide-only { display: none !important; }
+@media (min-width: 420px) {
+  .wide-only { display: inline-flex !important; }
+  .brand { font-size: var(--t-21); }
+}
+
+main {
+  width: 100%; max-width: 1120px; margin: 0 auto; outline: none;
+  padding: var(--sp-5) max(20px, env(safe-area-inset-right)) var(--sp-8) max(20px, env(safe-area-inset-left));
+}
+@media (min-width: 900px) { main { padding-top: var(--sp-7); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

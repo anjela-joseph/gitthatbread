@@ -1,12 +1,12 @@
 // Hash router + home / confirm / history / privacy / mic-help screens.
-import { h, mount, say, errorText } from './dom.js';
+import { h, mount, say, errorText, icon } from './dom.js';
 import { api } from './api.js';
 import * as idb from './idb.js';
 import * as tts from './tts.js';
 import { runViva } from './viva.js';
-import { runPitch } from './pitch.js';
+import { runPitch, PITCH_PROMPT } from './pitch.js';
 import { renderReport, renderExample } from './report.js';
-import { resumePending, micErrorPanel } from './ui.js';
+import { resumePending, micErrorPanel, claimItem } from './ui.js';
 
 const root = document.getElementById('app');
 const state = { config: { stt: false, llm: false, login: false, limits: { maxAnswerSec: 90 } }, bundle: null, mode: 'viva', lang: 'en-IN', report: null, attempts: [], folderCtx: null, example: null };
@@ -14,8 +14,14 @@ let cleanup = null;
 
 export const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
 
+/** Sample bundle, fetched once. getSample() never changes the active bundle; loadSample() makes it active. */
+let samplePromise = null;
+function getSample() {
+  if (!samplePromise) samplePromise = api.sample().catch((e) => { samplePromise = null; throw e; });
+  return samplePromise;
+}
 async function loadSample() {
-  const b = await api.sample();
+  const b = await getSample();
   state.bundle = b; state.example = b.exampleFeedback || null;
   return b;
 }
@@ -37,34 +43,44 @@ async function route() {
     case 'example': return exampleView();
     case 'history': return arg ? historyDetail(arg) : historyList();
     case 'privacy': return privacyView();
-    case 'mic-help': return mount(root, h('h1', {}, 'Microphone help'), micErrorPanel({ code: 'denied' }, () => go('#/')), micErrorPanel({ code: 'insecure' }));
+    case 'mic-help': return mount(root, h('div', { class: 'screen' }, h('h1', { class: 'title' }, 'Microphone help'), micErrorPanel({ code: 'denied' }, () => go('#/')), micErrorPanel({ code: 'insecure' })));
     case 'login': return loginView();
     default: return home();
   }
 }
 
 // ---- home ----
-function home() {
-  const { config } = state;
-  const status = config.llm
-    ? 'AI grading is on.'
-    : 'AI grading off: sample project uses keyword check; your own repos use compare mode.';
-  const sttNote = config.stt ? 'Server speech-to-text is on.' : 'Using your browser\'s speech recognition for transcripts.';
-  const err = h('div', { class: 'errslot', role: 'alert' });
-  const urlIn = h('input', { type: 'url', id: 'repo', placeholder: 'https://github.com/owner/repo', autocomplete: 'off', inputmode: 'url', 'aria-label': 'GitHub repository URL' });
-  const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Mode' },
-    ['viva', 'pitch'].map((m) => h('button', { class: 'tab' + (state.mode === m ? ' on' : ''), type: 'button', 'aria-pressed': state.mode === m ? 'true' : 'false',
-      onclick: () => { state.mode = m; home(); } }, m === 'viva' ? 'Code Viva' : 'HR Pitch')));
+const OPENERS = {
+  viva: {
+    q: 'Walk me through your project.',
+    sr: 'Code viva. The first question: ',
+    lead: 'Most technical rounds open with this. Answer out loud, then see which lines of your code back up what you said.',
+  },
+  pitch: {
+    q: PITCH_PROMPT,
+    sr: 'HR pitch. The question: ',
+    lead: 'The HR round asks the same thing without the code. Practise a 15 or 30 second answer and check your pace, filler words and jargon.',
+  },
+};
 
-  const sampleBtn = h('button', { class: 'btn primary big', type: 'button', onclick: async (e) => {
-    e.target.disabled = true; mount(err);
-    try { await loadSample(); go('#/viva'); } catch (x) { e.target.disabled = false; mount(err, h('p', {}, errorText(x))); }
-  } }, 'Try sample project');
+function home() {
+  const { config, mode } = state;
+  const o = OPENERS[mode];
+  const err = h('div', { class: 'errslot', role: 'alert' });
+  const urlIn = h('input', { type: 'url', id: 'repo', placeholder: 'https://github.com/owner/repo', autocomplete: 'off', inputmode: 'url' });
+  const modes = h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Interview type' },
+    ['viva', 'pitch'].map((m) => h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), type: 'button', 'aria-pressed': mode === m ? 'true' : 'false',
+      onclick: () => { if (state.mode !== m) { state.mode = m; home(); } } }, m === 'viva' ? 'Code Viva' : 'HR Pitch')));
+
+  const sampleBtn = h('button', { class: 'btn primary big loaf', type: 'button', onclick: async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; mount(err);
+    try { await loadSample(); go('#/viva'); } catch (x) { btn.disabled = false; mount(err, h('p', { class: 'err' }, errorText(x))); }
+  } }, icon('mic'), 'Try sample project');
 
   const analyze = async (btn) => {
     const url = urlIn.value.trim();
-    if (!url) { mount(err, h('p', {}, 'Paste a GitHub link first.')); urlIn.focus(); return; }
-    btn.disabled = true; mount(err, h('p', { class: 'muted' }, 'Reading the repository… this can take a few seconds.')); say('Analyzing repository');
+    if (!url) { mount(err, h('p', { class: 'err' }, 'Paste a GitHub link first.')); urlIn.focus(); return; }
+    btn.disabled = true; mount(err, h('p', { class: 'muted' }, 'Reading the repository. This can take a few seconds.')); say('Analyzing repository');
     try {
       const r = await api.analyze(url);
       if (r.needsFolder) { state.folderCtx = { url, ...r }; return go('#/folder'); }
@@ -73,91 +89,142 @@ function home() {
       btn.disabled = false;
       let msg = errorText(x);
       if (x.code === 'rate_limited' && x.data?.error?.resetAt) msg += ` You can try again around ${new Date(x.data.error.resetAt).toLocaleTimeString()}.`;
-      mount(err, h('p', {}, msg), h('p', { class: 'muted' }, 'You can still practise with the built-in sample.'), h('button', { class: 'btn', type: 'button', onclick: () => sampleBtn.click() }, 'Try sample project'));
+      mount(err, h('p', { class: 'err' }, msg), h('p', { class: 'muted' }, 'You can still practise with the built-in sample.'),
+        h('button', { class: 'btn', type: 'button', onclick: () => sampleBtn.click() }, 'Try sample project'));
     }
   };
-  const goBtn = h('button', { class: 'btn', type: 'button', onclick: (e) => analyze(e.target) }, 'Analyze');
+  const goBtn = h('button', { class: 'btn', type: 'button', onclick: (e) => analyze(e.currentTarget) }, 'Analyze');
 
-  mount(root,
-    h('section', { class: 'hero' },
-      h('h1', {}, 'Get grilled on your own code.'),
-      h('p', { class: 'lead' }, 'A voice-only mock interviewer. Answer aloud, see which lines back you up.')),
-    tabs,
-    state.mode === 'viva'
-      ? h('div', {}, sampleBtn,
-        h('form', { class: 'repoform', onsubmit: (e) => { e.preventDefault(); analyze(goBtn); } },
-          h('label', { for: 'repo' }, 'Or use your own public GitHub repo'), h('div', { class: 'row' }, urlIn, goBtn)), err)
-      : h('div', {}, h('p', {}, 'Practise a 15 or 30 second pitch about your project for HR rounds.'),
-        h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/pitch') }, 'Start HR pitch')),
-    h('p', { class: 'status' }, status, ' ', sttNote),
-    h('p', { class: 'links' }, h('a', { href: '#/history' }, 'History'), ' · ', h('a', { href: '#/privacy' }, 'Privacy and delete my data'), ' · ', h('a', { href: '#/mic-help' }, 'Mic help')));
+  const status = h('ul', { class: 'status', 'aria-label': 'What is switched on' },
+    h('li', { class: config.llm ? 'on' : 'off' }, config.llm ? 'AI grading is on.'
+      : 'AI grading is off. The sample project uses a keyword check, and your own repos use compare mode.'),
+    h('li', { class: config.stt ? 'on' : 'off' }, config.stt ? 'Server speech-to-text is on.' : 'Transcripts come from your browser\'s speech recognition.'));
+
+  const action = mode === 'viva'
+    ? [h('div', { class: 'cta' }, sampleBtn, h('p', { class: 'cta-note' }, 'Six questions about a small campus event-registration app built with Express and SQLite.')),
+      h('form', { class: 'repoform', onsubmit: (e) => { e.preventDefault(); analyze(goBtn); } },
+        h('label', { for: 'repo' }, 'Or practise on your own public GitHub repo'), h('div', { class: 'inline' }, urlIn, goBtn)),
+      err]
+    : h('div', { class: 'cta' }, h('button', { class: 'btn primary big loaf', type: 'button', onclick: () => go('#/pitch') }, icon('mic'), 'Start HR pitch'),
+      h('p', { class: 'cta-note' }, 'You hear the question, get a 3, 2, 1 countdown, then speak.'));
+
+  mount(root, h('div', { class: 'home' },
+    h('section', { class: 'home-main' },
+      modes,
+      h('h1', { class: 'opener' }, h('span', { class: 'sr-only' }, o.sr), h('span', { class: 'hang', 'aria-hidden': 'true' }, '“'), o.q, h('span', { 'aria-hidden': 'true' }, '”')),
+      h('p', { class: 'lead' }, o.lead),
+      action,
+      status,
+      h('nav', { class: 'footlinks', 'aria-label': 'Help and data' },
+        h('a', { href: '#/mic-help' }, 'Mic help'), h('a', { href: '#/privacy' }, 'Privacy and delete my data'))),
+    mode === 'viva' ? proofBlock() : null));
+}
+
+/** Prerecorded example next to the opener: a fictional answer, the cited lines, and how each claim held up. */
+function proofBlock() {
+  const box = h('aside', { class: 'proof', 'aria-label': 'Example feedback on a fictional answer', hidden: true });
+  getSample().then((b) => {
+    const ex = b && b.exampleFeedback; const g = ex && ex.grade;
+    const q = g && b.questions.find((x) => x.id === ex.questionId);
+    const file = q && b.files.find((f) => f.path === q.file);
+    if (!file || !g.claims) return;
+    const hot = g.claims.flatMap((c) => c.citations || []).filter((c) => c.file === q.file);
+    const lines = file.lines.slice(q.startLine - 1, q.endLine);
+    const code = h('div', { class: 'codeview' }, h('div', { class: 'cv-body', tabindex: '0', role: 'region', 'aria-label': `${q.file}, lines ${q.startLine} to ${q.endLine}` },
+      lines.map((text, i) => {
+        const n = q.startLine + i;
+        return h('div', { class: 'cv-line' + (hot.some((r) => n >= r.startLine && n <= r.endLine) ? ' hot' : '') },
+          h('span', { class: 'cv-n', 'aria-hidden': 'true' }, n), h('code', {}, text || ' '));
+      })));
+    mount(box,
+      h('p', { class: 'proof-label' }, ex.label || 'Prerecorded example: not your answer'),
+      h('p', { class: 'proof-q' }, q.text),
+      h('blockquote', { class: 'transcript' }, ex.fictionalAnswer),
+      code,
+      h('ul', { class: 'claims' }, g.claims.map((c) => claimItem(c))),
+      h('a', { href: '#/example' }, 'See the full example feedback'));
+    box.hidden = false;
+  }).catch(() => { /* offline: the opener stands alone */ });
+  return box;
 }
 
 // ---- repo confirm ----
 function confirmView() {
   const b = state.bundle;
-  mount(root,
-    h('h1', {}, `${b.owner}/${b.repo}`),
-    h('p', { class: 'muted' }, b.sample ? 'Bundled sample project' : `Commit ${String(b.sha || '').slice(0, 7)}${b.folder ? ' · folder ' + b.folder : ''}`),
-    h('p', {}, `We will ask ${b.questions.length} questions about these ${b.files.length} files:`),
-    h('ul', { class: 'files' }, b.files.map((f) => h('li', {}, h('strong', {}, f.path), h('br'), h('span', { class: 'muted' }, f.summary || '')))),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/viva') }, 'Start Code Viva'),
-      h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back')));
+  mount(root, h('div', { class: 'screen confirm' },
+    h('h1', { class: 'title' }, `${b.owner}/${b.repo}`),
+    h('p', { class: 'meta' }, b.sample ? 'Bundled sample project' : `Commit ${String(b.sha || '').slice(0, 7)}${b.folder ? `, folder ${b.folder}` : ''}`),
+    h('p', { class: 'lead' }, `You'll get ${b.questions.length} questions about these ${b.files.length} files.`),
+    h('ul', { class: 'files' }, b.files.map((f) => h('li', {}, h('code', { class: 'path' }, f.path), f.summary ? h('p', { class: 'sum' }, f.summary) : null))),
+    h('div', { class: 'actions sticky-actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back'),
+      h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/viva') }, 'Start Code Viva'))));
 }
 
 function folderView() {
   const ctx = state.folderCtx;
-  const err = h('div', { role: 'alert' });
-  mount(root, h('h1', {}, 'Pick a folder'),
-    h('p', {}, 'This repo has code in several top-level folders. Which one should we quiz you on?'),
-    h('ul', { class: 'files' }, ctx.folders.map((f) => h('li', {}, h('button', { class: 'btn', type: 'button', onclick: async (e) => {
-      e.target.disabled = true; mount(err, h('p', { class: 'muted' }, 'Reading folder…'));
+  const err = h('div', { class: 'errslot', role: 'alert' });
+  mount(root, h('div', { class: 'screen' },
+    h('h1', { class: 'title' }, 'Pick a folder'),
+    h('p', { class: 'lead' }, 'This repo has code in several top-level folders. Which one should the questions cover?'),
+    h('ul', { class: 'choices' }, ctx.folders.map((f) => h('li', {}, h('button', { class: 'btn choice', type: 'button', onclick: async (e) => {
+      const btn = e.currentTarget; btn.disabled = true; mount(err, h('p', { class: 'muted' }, 'Reading folder…'));
       try { state.bundle = await api.analyze(ctx.url, f.path); go('#/confirm'); }
-      catch (x) { e.target.disabled = false; mount(err, h('p', {}, errorText(x)), h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back')); }
-    } }, `${f.path} (${f.codeFiles} code files)`)))), err,
-    h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back'));
+      catch (x) { btn.disabled = false; mount(err, h('p', { class: 'err' }, errorText(x)), h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back')); }
+    } }, h('span', { class: 'path' }, f.path), h('span', { class: 'count' }, `${f.codeFiles} code files`))))),
+    err,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back'))));
 }
 
 // ---- report ----
 function reportView() {
   const { bundle, turns, report } = state.report;
   const exBtn = state.example ? h('button', { class: 'btn', type: 'button', onclick: () => go('#/example') }, 'See example AI feedback') : null;
-  mount(root, renderReport({ bundle, turns, report }),
-    h('div', { class: 'row' }, exBtn, h('button', { class: 'btn primary', type: 'button', onclick: () => go('#/') }, 'Practise again')));
+  mount(root, renderReport({ bundle, turns, report,
+    foot: h('div', { class: 'actions' }, exBtn, h('button', { class: 'btn primary', type: 'button', onclick: () => go('#/') }, 'Practise again')) }));
   say('Report ready');
 }
 
 async function exampleView() {
-  try { if (!state.example) await loadSample(); } catch (x) { return mount(root, h('p', {}, errorText(x))); }
-  if (!state.example) return mount(root, h('p', {}, 'No example available.'), h('button', { class: 'btn', onclick: () => go('#/') }, 'Back'));
+  const back = () => h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => history.back() }, 'Back'));
+  try { if (!state.example) await loadSample(); } catch (x) { return mount(root, h('div', { class: 'screen' }, h('p', { class: 'err' }, errorText(x)), back())); }
+  if (!state.example) return mount(root, h('div', { class: 'screen' }, h('p', {}, 'No example available.'), back()));
   if (!state.bundle) await loadSample();
-  mount(root, renderExample(state.bundle, state.example), h('button', { class: 'btn', type: 'button', onclick: () => history.back() }, 'Back'));
+  mount(root, renderExample(state.bundle, state.example, back()));
 }
 
 // ---- history ----
 async function historyList() {
-  mount(root, h('h1', {}, 'History'), h('p', { class: 'muted' }, 'Loading…'));
+  mount(root, h('div', { class: 'screen' }, h('h1', { class: 'title' }, 'History'), h('p', { class: 'muted' }, 'Loading…')));
   let list;
   try { const r = await api.sessions(); list = Array.isArray(r) ? r : (r.sessions || []); }
-  catch (x) { return mount(root, h('h1', {}, 'History'), h('p', {}, errorText(x))); }
+  catch (x) { return mount(root, h('div', { class: 'screen' }, h('h1', { class: 'title' }, 'History'), h('p', { class: 'err' }, errorText(x)))); }
   const del = async (s, li) => { try { await api.deleteSession(s.id); li.remove(); say('Deleted'); } catch (x) { say(errorText(x)); } };
-  mount(root, h('h1', {}, 'History'),
-    list.length ? h('ul', { class: 'hist' }, list.map((s) => {
-      const li = h('li', { class: 'card' });
+  mount(root, h('div', { class: 'screen' },
+    h('h1', { class: 'title' }, 'History'),
+    list.length ? h('ul', { class: 'rows' }, list.map((s) => {
+      const li = h('li', {});
       const when = s.created_at || s.createdAt;
-      li.append(h('a', { href: `#/history/${encodeURIComponent(s.id)}` }, `${s.mode === 'pitch' ? 'HR Pitch' : 'Code Viva'} · ${s.repo_key || s.repoKey || ''}`),
-        h('p', { class: 'muted small' }, when ? new Date(when).toLocaleString() : ''),
-        h('button', { class: 'btn small', type: 'button', onclick: () => del(s, li) }, 'Delete'));
+      const repo = s.repo_key || s.repoKey || '';
+      const name = s.mode === 'pitch' ? 'HR Pitch' : 'Code Viva';
+      li.append(
+        h('a', { class: 'row-main', href: `#/history/${encodeURIComponent(s.id)}` },
+          h('span', { class: 'row-title' }, name),
+          repo ? h('span', { class: 'row-sub' }, repo) : null,
+          when ? h('span', { class: 'row-date' }, new Date(when).toLocaleString()) : null),
+        h('button', { class: 'btn small', type: 'button', 'aria-label': `Delete ${name} session${when ? ' from ' + new Date(when).toLocaleString() : ''}`, onclick: () => del(s, li) }, 'Delete'));
       return li;
-    })) : h('p', { class: 'muted' }, 'No sessions yet.'),
-    h('p', {}, h('a', { href: '#/privacy' }, 'Delete all my data')), h('p', {}, h('a', { href: '#/' }, 'Home')));
+    })) : h('div', { class: 'empty-state' },
+      h('p', { class: 'lead' }, 'No sessions yet. Each viva you finish is saved here with its report.'),
+      h('a', { class: 'btn primary', href: '#/' }, 'Start practising')),
+    h('nav', { class: 'footlinks', 'aria-label': 'History links' }, h('a', { href: '#/privacy' }, 'Delete all my data'), h('a', { href: '#/' }, 'Home'))));
 }
 
 async function historyDetail(id) {
-  mount(root, h('p', { class: 'muted' }, 'Loading…'));
+  mount(root, h('div', { class: 'screen' }, h('p', { class: 'muted' }, 'Loading…')));
   let s;
-  try { s = await api.session(decodeURIComponent(id)); } catch (x) { return mount(root, h('p', {}, errorText(x)), h('a', { href: '#/history' }, 'Back')); }
+  try { s = await api.session(decodeURIComponent(id)); }
+  catch (x) { return mount(root, h('div', { class: 'screen' }, h('p', { class: 'err' }, errorText(x)), h('a', { class: 'backlink', href: '#/history' }, 'Back to history'))); }
   let report = s.report || s.report_json || null;
   if (typeof report === 'string') { try { report = JSON.parse(report); } catch { report = null; } }
   const b = state.bundle && state.bundle.repoKey === (s.repo_key || s.repoKey) ? state.bundle : null;
@@ -166,7 +233,8 @@ async function historyDetail(id) {
     result: t.result || (typeof t.result_json === 'string' ? safeJson(t.result_json) : t.result_json) || null,
     question: (b && b.questions.find((q) => q.id === (t.questionId || t.question_id))) || { text: t.questionText || t.question_id || 'Question' },
   }));
-  mount(root, h('p', {}, h('a', { href: '#/history' }, 'Back to history')), renderReport({ bundle: b, turns, report }));
+  mount(root, renderReport({ bundle: b, turns, report, subtitle: s.repo_key || s.repoKey || null,
+    lead: h('a', { class: 'backlink', href: '#/history' }, 'Back to history') }));
 }
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
@@ -177,26 +245,34 @@ function privacyView() {
     try { await api.deleteAll(); await idb.clearRecordings(); await idb.clearPending(); state.report = null; state.attempts = []; mount(out, 'Everything was deleted from the server and this device.'); sure.hidden = true; }
     catch (x) { mount(out, errorText(x)); }
   } }, 'Yes, delete everything');
-  mount(root, h('h1', {}, 'Privacy'),
-    h('ul', {},
-      h('li', {}, 'Your voice recordings stay on this device (IndexedDB). The server handles audio in memory for transcription and discards it.'),
-      h('li', {}, 'The server stores transcripts, grades and reports for your sessions, linked to an anonymous cookie (or your email, if you log in).'),
-      h('li', {}, 'Logs never contain audio, transcripts, or emails.')),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn danger', type: 'button', onclick: () => { sure.hidden = false; sure.focus(); } }, 'Delete all my data'), sure),
-    out, h('p', {}, h('a', { href: '#/history' }, 'Delete individual sessions in History')), h('p', {}, h('a', { href: '#/' }, 'Home')));
+  mount(root, h('div', { class: 'screen' },
+    h('h1', { class: 'title' }, 'Privacy'),
+    h('ul', { class: 'facts' },
+      h('li', {}, 'Your voice recordings stay on this device. The server uses audio in memory to transcribe it, then discards it.'),
+      h('li', {}, 'The server keeps transcripts, grades and reports for your sessions, linked to an anonymous cookie, or to your email if you log in.'),
+      h('li', {}, 'Server logs never contain audio, transcripts or emails.')),
+    h('section', { class: 'sheet danger-zone' },
+      h('h2', {}, 'Delete everything'),
+      h('p', { class: 'muted' }, 'Removes every session, transcript and grade from the server, and every recording from this device. This cannot be undone.'),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn danger', type: 'button', onclick: () => { sure.hidden = false; sure.focus(); } }, 'Delete all my data'), sure),
+      out),
+    h('nav', { class: 'footlinks', 'aria-label': 'Privacy links' }, h('a', { href: '#/history' }, 'Delete single sessions in History'), h('a', { href: '#/' }, 'Home'))));
 }
 
 // ---- optional email login (only if /api/config login:true) ----
 function loginView() {
   const out = h('p', { role: 'status' });
-  const email = h('input', { type: 'email', id: 'email', autocomplete: 'email', required: true, 'aria-label': 'Email' });
-  mount(root, h('h1', {}, 'Log in'), h('p', { class: 'muted' }, 'Optional. We email you a one-time link so your history follows you across devices.'),
-    h('form', { onsubmit: async (e) => {
+  const email = h('input', { type: 'email', id: 'email', autocomplete: 'email', required: true });
+  mount(root, h('div', { class: 'screen' },
+    h('h1', { class: 'title' }, 'Log in'),
+    h('p', { class: 'lead' }, 'Optional. We email you a one-time link so your history follows you to other devices.'),
+    h('form', { class: 'field', onsubmit: async (e) => {
       e.preventDefault();
-      try { const r = await api.authRequest(email.value.trim()); mount(out, r && r.available === false ? 'Login is not available.' : 'Check your email for the link (valid 15 minutes).'); }
+      try { const r = await api.authRequest(email.value.trim()); mount(out, r && r.available === false ? 'Login is not available.' : 'Check your email for the link. It works for 15 minutes.'); }
       catch (x) { mount(out, errorText(x)); }
-    } }, email, h('button', { class: 'btn primary', type: 'submit' }, 'Send link')), out);
+    } }, h('label', { class: 'field-label', for: 'email' }, 'Email'), h('div', { class: 'inline' }, email, h('button', { class: 'btn primary', type: 'submit' }, 'Send link'))),
+    out));
 }
 
 async function initLogin() {

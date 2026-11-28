@@ -20,6 +20,28 @@ function add(el, kids) {
   }
 }
 
+// Stroke icons drawn on a 24px grid. Built with createElementNS, never innerHTML.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  mic: [['rect', { x: 9, y: 2.5, width: 6, height: 12, rx: 3 }], ['path', { d: 'M5 11a7 7 0 0 0 14 0' }], ['path', { d: 'M12 18v3.5' }]],
+  stop: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2.5, fill: 'currentColor', stroke: 'none' }]],
+  play: [['path', { d: 'M8 5.2v13.6L18.5 12z', fill: 'currentColor', stroke: 'none' }]],
+  speaker: [['path', { d: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M15.5 9a4.5 4.5 0 0 1 0 6' }], ['path', { d: 'M18 6.5a8 8 0 0 1 0 11' }]],
+};
+
+/** icon('mic', 'icon i-mic') -> decorative <svg> (aria-hidden). */
+export function icon(name, cls = 'icon') {
+  const s = document.createElementNS(SVGNS, 'svg');
+  const attrs = { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true', focusable: 'false', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, String(v));
+  for (const [tag, a] of ICONS[name] || []) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+    s.append(e);
+  }
+  return s;
+}
+
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 export function mount(root, ...nodes) { clear(root); add(root, nodes); return root; }
 
