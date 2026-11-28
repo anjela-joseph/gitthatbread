@@ -37,6 +37,8 @@
 .actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .actions > .btn { flex: 1 1 auto; }
 .actions > .btn.primary { flex: 2 1 12rem; }
+.actions > .btn:only-child { flex: 0 1 auto; min-width: 9rem; }
+.sheet > [role=status]:empty { margin-top: calc(-1 * var(--sp-4)); }
 
 /* ---- fields ---- */
 input[type=url], input[type=email], select {

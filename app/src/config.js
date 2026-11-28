@@ -40,8 +40,12 @@ function loadConfig(env = process.env) {
     sttKey: str(env.STT_API_KEY),
     sttBaseUrl: str(env.STT_BASE_URL, 'https://api.openai.com/v1').replace(/\/+$/, ''),
     sttModel: str(env.STT_MODEL, 'whisper-1'),
+    // Wispr Flow for Code Viva answers (HR Pitch always uses the STT_* provider). Unset = Viva uses STT_* too.
+    wisprKey: str(env.WISPR_API_KEY),
+    wisprBaseUrl: str(env.WISPR_BASE_URL, 'https://platform-api.wisprflow.ai/api/v1/dash').replace(/\/+$/, ''),
     githubToken: str(env.GITHUB_TOKEN),
     dailyLlmCap: num(env.DAILY_LLM_CALLS_CAP, 300),
+    llmPromptChars: num(env.LLM_PROMPT_CHARS, 0), // 0 = built-in sizes; set lower for small free-tier token limits
     dailySttSecondsCap: num(env.DAILY_STT_SECONDS_CAP, 3600),
     rateLimitPerMin: num(env.RATE_LIMIT_PER_MIN, 30),
     smtpUrl: str(env.SMTP_URL),

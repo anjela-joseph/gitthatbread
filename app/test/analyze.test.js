@@ -65,3 +65,35 @@ test('analyze: accurate error codes and helpers', async () => {
   assert.deepStrictEqual(topFolders([blob('a/x.js'), blob('a/y.js'), blob('b/z.js'), blob('root.js')]), [{ path: 'a', codeFiles: 2 }, { path: 'b', codeFiles: 1 }]);
   assert.strictEqual(templateQuestions([{ path: 'x.js', lines: ['a', 'b'] }]).length, 6);
 });
+
+test('whole-project questions: stack detection and keyless templates', () => {
+  const { detectStack, manifestCandidates } = require('../src/analyze');
+  const files = [
+    { path: 'app.py', lines: ['from flask import Flask', 'import psycopg2', '', 'app = Flask(__name__)', 'def home():', '    return "hi"', '', '', ''] },
+    { path: 'ai/brain.py', lines: ['# talks to the model', 'from openai import OpenAI', 'client = OpenAI()'] },
+  ];
+  const manifests = [{ path: 'requirements.txt', text: 'flask==3.0\npsycopg2-binary>=2.9\nredis[hiredis]==5\n' }];
+  const stack = detectStack(files, manifests);
+  const names = stack.map((s) => s.name);
+  assert.deepStrictEqual(names.slice(0, 2), ['PostgreSQL', 'Flask']); // database first
+  assert.ok(names.includes('OpenAI API') && names.includes('Redis'), names.join());
+  assert.deepStrictEqual(stack.find((s) => s.name === 'PostgreSQL'), { name: 'PostgreSQL', category: 'database', file: 'app.py', line: 2 });
+  assert.strictEqual(stack.find((s) => s.name === 'Redis').file, null); // only in requirements.txt
+  assert.ok(!detectStack([{ path: 'x.js', lines: ['// we express our thanks', 'const react = 1;'] }]).length, 'no false positives from plain words');
+
+  const qs = templateQuestions(files, {}, { tree: ['app.py', 'ai/brain.py', 'web/index.html'], stack });
+  assert.strictEqual(qs.length, 6);
+  assert.deepStrictEqual(qs.map((q) => q.kind), ['walkthrough', 'design', 'flow', 'structure', 'failure', 'tradeoff']);
+  assert.match(qs[1].text, /PostgreSQL.*MongoDB or SQLite/);
+  assert.match(qs[4].text, /OpenAI API/);
+  for (const q of qs) {
+    assert.doesNotMatch(q.text, /\blines?\b/i, q.text);
+    assert.ok(validCitation({ files }, { file: q.file, startLine: q.startLine, endLine: q.endLine }), q.id);
+  }
+
+  const picked = manifestCandidates([
+    { type: 'blob', path: 'package.json', size: 500 }, { type: 'blob', path: 'server/requirements.txt', size: 100 },
+    { type: 'blob', path: 'a/b/package.json', size: 100 }, { type: 'blob', path: 'node_modules/x/package.json', size: 100 },
+  ]).map((m) => m.path);
+  assert.deepStrictEqual(picked, ['package.json', 'server/requirements.txt']);
+});

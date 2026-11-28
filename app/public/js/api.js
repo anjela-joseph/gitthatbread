@@ -18,31 +18,38 @@ export class ApiError extends Error {
 }
 
 /**
- * request('POST', '/api/x', {json} | {body: Blob, headers})
- * Throws ApiError for 4xx (no retry) and for exhausted retries (code 'network').
+ * request('POST', '/api/x', {json} | {body: Blob, headers, retry})
+ * Throws ApiError for 4xx (no retry). Network errors and 5xx are retried with backoff;
+ * with retry:false a 5xx is returned straight away. When retries run out, a 5xx surfaces the
+ * server's own message; only a request that never got a response says "Could not reach the server".
  */
-export async function request(method, path, { json, body, headers = {}, signal } = {}) {
+export async function request(method, path, { json, body, headers = {}, signal, retry = true } = {}) {
   const init = { method, headers: { ...headers }, credentials: 'same-origin', signal };
   if (json !== undefined) { init.body = JSON.stringify(json); init.headers['Content-Type'] = 'application/json'; }
   else if (body !== undefined) init.body = body;
+
+  const read = async (res) => {
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+    if (!res.ok) {
+      const err = data && data.error;
+      throw new ApiError(res.status, err?.code || 'http_' + res.status, err?.message || res.statusText, data);
+    }
+    return data;
+  };
 
   let reconnecting = false;
   try {
     for (let attempt = 0; attempt < DELAYS.length + 1; attempt++) {
       let res = null;
       try { res = await fetch(path, init); } catch (e) { if (e.name === 'AbortError') throw e; }
-      if (res && res.status < 500) {
+      const last = attempt === DELAYS.length;
+      if (res && (res.status < 500 || !retry || last)) {
         if (reconnecting) { inFlightRetries--; reconnecting = false; if (!inFlightRetries) banner(false); }
-        const text = await res.text();
-        let data = null;
-        try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
-        if (!res.ok) {
-          const err = data && data.error;
-          throw new ApiError(res.status, err?.code || 'http_' + res.status, err?.message || res.statusText, data);
-        }
-        return data;
+        return await read(res);
       }
-      if (attempt === DELAYS.length) break;
+      if (last) break;
       if (!reconnecting) { reconnecting = true; inFlightRetries++; banner(true); }
       await sleep(DELAYS[attempt]);
     }
@@ -57,9 +64,11 @@ const baseMime = (t) => (t || 'audio/webm').split(';')[0];
 export const api = {
   config: () => request('GET', '/api/config'),
   sample: () => request('GET', '/api/sample'),
-  analyze: (url, folder) => request('POST', '/api/repos/analyze', { json: folder ? { url, folder } : { url } }),
-  transcribe: (turnId, blob, lang) => request('POST', `/api/turns/${encodeURIComponent(turnId)}/transcribe`,
-    { body: blob, headers: { 'Content-Type': baseMime(blob.type), 'X-Lang-Hint': lang || 'en-IN' } }),
+  // No 5xx retries: each attempt can spend up to 25 GitHub requests, and the server's message says what went wrong.
+  analyze: (url, folder) => request('POST', '/api/repos/analyze', { json: folder ? { url, folder } : { url }, retry: false }),
+  // kind 'viva' + a WAV body lets the server use Wispr Flow; repoKey gives Wispr the project's terms.
+  transcribe: (turnId, blob, lang, { kind = 'pitch', repoKey = '' } = {}) => request('POST', `/api/turns/${encodeURIComponent(turnId)}/transcribe`,
+    { body: blob, headers: { 'Content-Type': baseMime(blob.type), 'X-Lang-Hint': lang || 'en-IN', 'X-Turn-Kind': kind, ...(repoKey ? { 'X-Repo-Key': repoKey } : {}) } }),
   grade: (turnId, payload) => request('POST', `/api/turns/${encodeURIComponent(turnId)}/grade`, { json: { ...payload, confirmed: true } }),
   pitchGrade: (turnId, payload) => request('POST', `/api/pitch/${encodeURIComponent(turnId)}/grade`, { json: { ...payload, confirmed: true } }),
   createSession: (mode, repoKey) => request('POST', '/api/sessions', { json: { mode, repoKey } }),

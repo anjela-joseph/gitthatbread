@@ -2,9 +2,9 @@
 const { createApp } = require('../server');
 const { loadConfig } = require('../src/config');
 
-async function startServer({ llm, stt, env = {} } = {}) {
+async function startServer({ llm, stt, wispr, env = {} } = {}) {
   const config = loadConfig({ DB_PATH: ':memory:', RATE_LIMIT_PER_MIN: '100000', ...env });
-  const { app, close } = createApp({ config, llm, stt, mailer: null, logSink: () => {} });
+  const { app, close } = createApp({ config, llm, stt, wispr, mailer: null, logSink: () => {} });
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   function client() {

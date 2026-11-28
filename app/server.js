@@ -14,7 +14,7 @@ const { requestLogger, logError } = require('./src/log');
 const { rateLimiter, createAvailability, meterLlm, addUsage, getUsage } = require('./src/limits');
 const { createGithub, GhError } = require('./src/github');
 const { analyzeRepo, buildSampleBundle } = require('./src/analyze');
-const { createStt } = require('./src/providers/stt');
+const { createStt, createWispr } = require('./src/providers/stt');
 const { createLlm } = require('./src/providers/llm');
 const { gradeKeyword } = require('./src/keywordGrade');
 const { gradeAnswer, isIDontKnow, noAnswerResult, idkResult } = require('./src/grade');
@@ -44,9 +44,10 @@ function createApp(opts = {}) {
   const llmRaw = opts.llm || createLlm(config);
   const llm = meterLlm(db, llmRaw);
   const stt = opts.stt || createStt(config);
+  const wispr = opts.wispr || createWispr(config);
   const github = opts.github || createGithub({ token: config.githubToken });
   const mailer = opts.mailer !== undefined ? opts.mailer : createMailer(config);
-  const avail = createAvailability({ db, config, llm, stt });
+  const avail = createAvailability({ db, config, llm, stt, wispr });
   const sample = buildSampleBundle(opts.sampleDir);
   const auth = createAuth({ db, config, secret, mailer });
 
@@ -62,7 +63,7 @@ function createApp(opts = {}) {
   app.get('/healthz', (req, res) => {
     let dbOk = false;
     try { db.prepare('SELECT 1').get(); dbOk = true; } catch { /* reported below */ }
-    res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk, providers: { stt: avail.stt(), llm: avail.llm() } });
+    res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk, providers: { stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr() } });
   });
 
   const jsonParser = express.json({ limit: '256kb' });
@@ -71,6 +72,15 @@ function createApp(opts = {}) {
   app.use('/api', auth.owner);
 
   // ---------- helpers ----------
+  /** Uncommon words a Code Viva answer is likely to contain: stack names, file names, repo name. For Wispr's dictionary. */
+  function projectTerms(repoKey) {
+    const b = repoKey ? getBundle(repoKey) : null;
+    if (!b) return [];
+    const words = [b.repo, ...((b.overview && b.overview.stack) || []).map((s) => s.name)];
+    for (const f of b.files || []) { const base = f.path.split('/').pop(); words.push(base, base.replace(/\.[^.]+$/, '')); }
+    return [...new Set(words.filter((w) => typeof w === 'string' && w.length > 2 && w.length <= 40))].slice(0, 60);
+  }
+
   function getBundle(repoKey) {
     if (typeof repoKey !== 'string' || repoKey.length > 400) return null;
     if (repoKey === sample.bundle.repoKey) return sample.bundle;
@@ -109,12 +119,15 @@ function createApp(opts = {}) {
   }
   function llmFailure(e) {
     if (e instanceof AppError) return e;
+    if (e && (e.status === 429 || e.status === 413)) {
+      return new AppError(503, 'llm_rate_limited', 'The AI grader hit its usage limit. Wait a minute and try again.');
+    }
     return new AppError(503, 'llm_unavailable', 'The AI grader did not respond. Please retry.');
   }
 
   // ---------- public config / sample ----------
   app.get('/api/config', (req, res) => {
-    res.json({ stt: avail.stt(), llm: avail.llm(), login: auth.available(), limits: { maxAnswerSec: config.maxAnswerSec, maxUploadBytes: config.maxUploadBytes } });
+    res.json({ stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr(), login: auth.available(), limits: { maxAnswerSec: config.maxAnswerSec, maxUploadBytes: config.maxUploadBytes } });
   });
 
   app.get('/api/sample', (req, res) => {
@@ -128,7 +141,7 @@ function createApp(opts = {}) {
   app.post('/api/repos/analyze', ah(async (req, res) => {
     const { url, folder } = req.body || {};
     try {
-      const out = await analyzeRepo({ url, folder, db, github, llm, llmAvailable: avail.llm });
+      const out = await analyzeRepo({ url, folder, db, github, llm, llmAvailable: avail.llm, promptChars: config.llmPromptChars });
       res.json(out);
     } catch (e) {
       if (e instanceof GhError) {
@@ -146,18 +159,31 @@ function createApp(opts = {}) {
     const body = req.body;
     if (!Buffer.isBuffer(body)) throw new AppError(415, 'unsupported_media', 'Send raw audio with Content-Type audio/webm, audio/ogg or audio/mp4.');
     if (body.length === 0) throw new AppError(400, 'empty_audio', 'The recording was empty.');
-    if (!avail.stt()) return res.json({ available: false });
     const mime = String(req.headers['content-type'] || 'audio/webm');
+    // Code Viva answers arrive as 16 kHz WAV when Wispr is on; HR Pitch (and anything not WAV) goes to the STT_* provider.
+    const kind = req.get('x-turn-kind') === 'viva' ? 'viva' : 'pitch';
+    const useWispr = kind === 'viva' && /^audio\/(wav|x-wav|wave)$/i.test(mime.split(';')[0].trim()) && avail.wispr();
+    if (!useWispr && !avail.stt()) return res.json({ available: false });
     const langHint = String(req.get('x-lang-hint') || '').slice(0, 10);
     const result = await once('stt:' + turnId, async () => {
-      let r;
+      let r; let engine = useWispr ? 'wispr' : 'whisper';
       try {
-        r = await stt.transcribe({ buffer: body, mime, langHint });
+        if (useWispr) {
+          try {
+            r = await wispr.transcribe({ buffer: body, langHint, dictionary: projectTerms(String(req.get('x-repo-key') || '').slice(0, 300)) });
+          } catch (e) {
+            if (!avail.stt()) throw e;
+            engine = 'whisper'; // Wispr down: the same WAV works for Whisper
+            r = await stt.transcribe({ buffer: body, mime, langHint });
+          }
+        } else {
+          r = await stt.transcribe({ buffer: body, mime, langHint });
+        }
       } catch {
         throw new AppError(503, 'stt_unavailable', 'The speech service did not respond. Please retry.');
       }
       addUsage(db, 'stt_seconds', Math.max(1, Math.ceil(r.durationSec || 1)));
-      const out = { transcript: r.transcript, confidence: r.confidence, language: r.language };
+      const out = { transcript: r.transcript, confidence: r.confidence, language: r.language, engine };
       db.prepare(
         `INSERT INTO turns (turn_id, owner_id, kind, stt_json, created_at) VALUES (?, ?, 'stt', ?, ?)
          ON CONFLICT(turn_id) DO UPDATE SET stt_json = excluded.stt_json WHERE owner_id = excluded.owner_id`
@@ -252,7 +278,7 @@ function createApp(opts = {}) {
           out = gradeKeyword({ bundle, question, rubric: sample.rubrics[question.id], transcript: t, isFollowUp });
         } else {
           try {
-            out = await gradeAnswer({ llm, bundle, question, transcript: t, isFollowUp, followUpText });
+            out = await gradeAnswer({ llm, bundle, question, transcript: t, isFollowUp, followUpText, promptChars: config.llmPromptChars });
           } catch (e) {
             throw llmFailure(e);
           }

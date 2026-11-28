@@ -149,7 +149,7 @@ export function runViva({ root, bundle, config, state, go }) {
 
     const turnId = uuid();
     say('Transcribing');
-    const cap = await captureTranscript({ turnId, blob, kind: 'viva', lang: state.lang, liveText: spokenLive || liveText, config });
+    const cap = await captureTranscript({ turnId, blob, kind: 'viva', lang: state.lang, liveText: spokenLive || liveText, config, repoKey: bundle.repoKey });
     if (!alive) return;
     liveBox.textContent = '';
 
@@ -210,7 +210,7 @@ export function runViva({ root, bundle, config, state, go }) {
       } }, icon('play'), 'Play your recording') : null,
       transcript ? h('blockquote', { class: 'transcript' }, transcript) : null,
       expl ? [h('h3', {}, 'Model answer'), h('p', { class: 'feedback' }, expl), citeButtons(q.explanationCitations), speakBtn]
-        : h('p', {}, 'There is no written model answer for this repo. Read the highlighted lines and check that you covered what they do and why.'),
+        : h('p', {}, 'There is no written model answer for this question. The highlighted code is where this part of your project lives: check that your answer explains why it works this way, not just what it does.'),
       nextBtn()));
     turns.push({ turnId, question: promptQuestion(q), transcript, result: null, mode: 'compare' });
     setPhase('idle'); say('Compare mode. No score.');

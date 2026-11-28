@@ -205,7 +205,7 @@ async function historyList() {
     list.length ? h('ul', { class: 'rows' }, list.map((s) => {
       const li = h('li', {});
       const when = s.created_at || s.createdAt;
-      const repo = s.repo_key || s.repoKey || '';
+      const repo = repoLabel(s.repo_key || s.repoKey);
       const name = s.mode === 'pitch' ? 'HR Pitch' : 'Code Viva';
       li.append(
         h('a', { class: 'row-main', href: `#/history/${encodeURIComponent(s.id)}` },
@@ -233,10 +233,12 @@ async function historyDetail(id) {
     result: t.result || (typeof t.result_json === 'string' ? safeJson(t.result_json) : t.result_json) || null,
     question: (b && b.questions.find((q) => q.id === (t.questionId || t.question_id))) || { text: t.questionText || t.question_id || 'Question' },
   }));
-  mount(root, renderReport({ bundle: b, turns, report, subtitle: s.repo_key || s.repoKey || null,
+  mount(root, renderReport({ bundle: b, turns, report, subtitle: repoLabel(s.repo_key || s.repoKey) || null,
     lead: h('a', { class: 'backlink', href: '#/history' }, 'Back to history') }));
 }
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** 'owner/repo@sha:folder' -> 'owner/repo' or 'owner/repo, folder src' */
+const repoLabel = (key) => { if (!key) return ''; const [name, rest = ''] = String(key).split('@'); const folder = rest.split(':')[1]; return folder ? `${name}, folder ${folder}` : name; };
 
 // ---- privacy ----
 function privacyView() {

@@ -52,4 +52,56 @@ function createStt(config, fetchImpl = globalThis.fetch) {
   return { enabled: false, async transcribe() { const e = new Error('STT not configured'); e.code = 'stt_unavailable'; throw e; } };
 }
 
-module.exports = { createStt };
+/** Seconds of audio in a PCM WAV buffer (byte rate from the header); rough estimate for anything else. */
+function wavDurationSec(buf) {
+  if (buf.length >= 44 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') {
+    const byteRate = buf.readUInt32LE(28);
+    if (byteRate > 0) return Math.max(0.1, (buf.length - 44) / byteRate);
+  }
+  return Math.min(90, Math.max(1, buf.length / 32000));
+}
+
+/**
+ * Wispr Flow (https://api-docs.wisprflow.ai): used for Code Viva answers only. Takes base64 16 kHz PCM WAV.
+ * `dictionary` carries project terms (stack, file names) so technical words are spelled right.
+ * Flow cleans speech (drops fillers, applies self-corrections), which is why HR Pitch stays on Whisper.
+ */
+function createWispr(config, fetchImpl = globalThis.fetch) {
+  if (!config.wisprKey) {
+    return { enabled: false, async transcribe() { const e = new Error('Wispr not configured'); e.code = 'stt_unavailable'; throw e; } };
+  }
+  return {
+    enabled: true,
+    async transcribe({ buffer, langHint, dictionary = [] }) {
+      const lang = typeof langHint === 'string' ? langHint.split('-')[0].toLowerCase() : '';
+      const body = {
+        audio: buffer.toString('base64'),
+        language: /^[a-z]{2}$/.test(lang) ? [lang] : [],
+        context: { app: { type: 'other' }, dictionary_context: dictionary.slice(0, 60) },
+      };
+      let res;
+      try {
+        res = await fetchImpl(`${config.wisprBaseUrl}/api`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${config.wisprKey}` },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(60000),
+        });
+      } catch (e) {
+        const err = new Error(e && e.name === 'TimeoutError' ? 'Wispr timed out' : 'Wispr unreachable');
+        err.code = 'stt_error';
+        throw err;
+      }
+      if (!res.ok) {
+        const err = new Error(`Wispr returned HTTP ${res.status}`);
+        err.code = 'stt_error'; err.status = res.status;
+        throw err;
+      }
+      const data = await res.json();
+      const transcript = String((data && data.text) || '').trim();
+      return { transcript, confidence: transcript ? 'high' : 'low', language: (data && data.detected_language) || lang || 'unknown', durationSec: wavDurationSec(buffer) };
+    },
+  };
+}
+
+module.exports = { createStt, createWispr, wavDurationSec };

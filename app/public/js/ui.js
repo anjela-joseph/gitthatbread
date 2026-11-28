@@ -2,6 +2,7 @@
 import { h, sleep, icon } from './dom.js';
 import { api } from './api.js';
 import * as idb from './idb.js';
+import { toWav16k } from './wav.js';
 
 /** Panel shown when the mic can't be used. err.code: denied | insecure | nomic | unsupported | mic_error */
 export function micErrorPanel(err, retry) {
@@ -64,13 +65,20 @@ export function confirmPanel({ transcript, blob, attention, note, onRerecord, on
  * Save the recording locally FIRST, then get a transcript (server STT if available, else live text).
  * Returns {transcript, confidence, source, note}.
  */
-export async function captureTranscript({ turnId, blob, kind, lang, liveText, config }) {
+export async function captureTranscript({ turnId, blob, kind, lang, liveText, config, repoKey }) {
   try { await idb.saveRecording(turnId, blob, { kind }); } catch { /* storage blocked: continue */ }
   let note = null;
-  if (config && config.stt) {
-    await idb.savePending({ turnId, kind, stage: 'transcribe', lang });
+  // Code Viva goes to Wispr Flow when the server has it: Wispr needs 16 kHz WAV, so convert first.
+  // The original recording stays in IndexedDB for playback. HR Pitch always uses the server's Whisper.
+  let upload = blob;
+  if (kind === 'viva' && config && config.wispr) {
+    try { upload = await toWav16k(blob); } catch { /* conversion failed: send the original, server uses Whisper */ }
+  }
+  const serverCanTranscribe = config && (config.stt || (upload !== blob && config.wispr));
+  if (serverCanTranscribe) {
+    await idb.savePending({ turnId, kind, stage: 'transcribe', lang, repoKey });
     try {
-      const r = await api.transcribe(turnId, blob, lang);
+      const r = await api.transcribe(turnId, upload, lang, { kind, repoKey });
       await idb.deletePending(turnId);
       if (r && r.available !== false && typeof r.transcript === 'string') {
         return { transcript: r.transcript, confidence: r.confidence || 'high', source: 'server', note };
@@ -96,7 +104,7 @@ export async function resumePending() {
     try {
       if (p.stage === 'transcribe') {
         const rec = await idb.getRecording(p.turnId);
-        if (rec && rec.blob) await api.transcribe(p.turnId, rec.blob, p.lang); // server caches transcript
+        if (rec && rec.blob) await api.transcribe(p.turnId, rec.blob, p.lang, { kind: p.kind, repoKey: p.repoKey }); // server caches transcript
       } else if (p.stage === 'grade' && p.payload) {
         await (p.kind === 'pitch' ? api.pitchGrade(p.turnId, p.payload) : api.grade(p.turnId, p.payload));
       }

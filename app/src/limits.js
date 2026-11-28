@@ -43,8 +43,9 @@ function rateLimiter(perMin) {
 }
 
 // Availability = key configured AND daily cap not reached.
-function createAvailability({ db, config, llm, stt }) {
+function createAvailability({ db, config, llm, stt, wispr }) {
   return {
+    wispr: () => !!(wispr && wispr.enabled) && getUsage(db, 'stt_seconds') < config.dailySttSecondsCap,
     llm: () => !!(llm && llm.enabled) && getUsage(db, 'llm') < config.dailyLlmCap,
     stt: () => !!(stt && stt.enabled) && getUsage(db, 'stt_seconds') < config.dailySttSecondsCap,
   };

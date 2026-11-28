@@ -10,11 +10,11 @@ test('keyless: config, healthz, grade and pitch report unavailable', async () =>
   try {
     const c = s.client();
     const cfg = await c('GET', '/api/config');
-    assert.deepStrictEqual(cfg.data, { stt: false, llm: false, login: false, limits: { maxAnswerSec: 90, maxUploadBytes: 12582912 } });
+    assert.deepStrictEqual(cfg.data, { stt: false, llm: false, wispr: false, login: false, limits: { maxAnswerSec: 90, maxUploadBytes: 12582912 } });
     assert.deepStrictEqual((await c('POST', '/api/turns/x/grade', { json: {} })).data, { available: false });
     assert.strictEqual((await c('POST', '/api/pitch/x/grade', { json: { transcript: 'um hello like', durationSec: 5 } })).data.available, false);
     const h = await c('GET', '/healthz');
-    assert.deepStrictEqual(h.data, { ok: true, db: true, providers: { stt: false, llm: false } });
+    assert.deepStrictEqual(h.data, { ok: true, db: true, providers: { stt: false, llm: false, wispr: false } });
     assert.deepStrictEqual((await c('POST', '/api/auth/request', { json: { email: 'a@b.co' } })).data, { available: false });
     const sample = await c('GET', '/api/sample');
     assert.strictEqual(sample.data.questions.length, 6);

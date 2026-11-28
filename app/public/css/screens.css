@@ -18,7 +18,7 @@
   margin-top: var(--sp-2);
   font: 800 var(--t-48)/1.02 var(--f-display); letter-spacing: -.025em; color: var(--crumb);
 }
-.opener .hang { margin-left: -.38em; }
+.opener .hang { margin-left: -.3em; }
 .cta { display: flex; flex-direction: column; gap: var(--sp-3); }
 .cta .btn { align-self: flex-start; min-width: min(100%, 22rem); }
 .cta-note { color: var(--husk); max-width: 30rem; }
@@ -43,6 +43,7 @@
 
 @media (min-width: 600px) {
   .opener { font-size: var(--t-60); }
+  .opener .hang { margin-left: -.4em; }
   .proof { padding: var(--sp-6); }
 }
 @media (min-width: 1000px) {
@@ -90,8 +91,8 @@
 .segbar i { flex: 1; height: 4px; border-radius: 2px; background: var(--seam); }
 .segbar i.done { background: var(--flour); }
 .segbar i.cur { background: var(--gold); }
-.viva-meta select { flex: none; max-width: 12.5rem; font-size: var(--t-14); }
-.question { font: 700 var(--t-24)/1.2 var(--f-display); letter-spacing: -.01em; text-wrap: pretty; overflow-wrap: anywhere; }
+.viva-meta select { flex: none; max-width: 12.5rem; font-size: var(--t-14); background-color: transparent; border-color: var(--seam); }
+.question { font: 700 1.75rem/1.16 var(--f-display); letter-spacing: -.01em; text-wrap: pretty; overflow-wrap: anywhere; }
 @media (min-width: 600px) { .question { font-size: var(--t-36); line-height: 1.12; } }
 .notice { color: var(--wheat); font-weight: 700; }
 .live { color: var(--flour); font-style: italic; font-size: var(--t-18); line-height: 1.5; }

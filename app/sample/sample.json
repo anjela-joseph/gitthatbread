@@ -626,124 +626,145 @@
     },
     {
       "id": "q6",
-      "kind": "code",
+      "kind": "design",
       "file": "server.js",
-      "startLine": 31,
-      "endLine": 35,
-      "text": "What does the central error handler do and why is it written that way?",
-      "explanation": "It is an Express error-handling middleware with four arguments. It logs only the message, then returns the error's status, or 500, with a generic message unless the error is marked safe to expose. That avoids leaking stack traces or SQL details to users.",
+      "startLine": 10,
+      "endLine": 13,
+      "text": "This app keeps its data in SQLite. Why SQLite here instead of a database server like PostgreSQL, and when would you switch?",
+      "explanation": "SQLite is a single file that the app opens itself through better-sqlite3, so there is no separate database server to install, run or connect to. That suits a small campus app on one machine. WAL mode lets reads carry on while one write happens, and the register route wraps its check and insert in a transaction. You would move to PostgreSQL when several app servers must share one database, when many people write at the same moment, or when you need managed backups and replication.",
       "explanationCitations": [
         {
           "file": "server.js",
-          "startLine": 31,
-          "endLine": 35
+          "startLine": 3,
+          "endLine": 3
+        },
+        {
+          "file": "server.js",
+          "startLine": 10,
+          "endLine": 11
+        },
+        {
+          "file": "routes/registrations.js",
+          "startLine": 14,
+          "endLine": 14
         }
       ],
       "revisionConcepts": [
-        "Express error-handling middleware",
-        "Secure error messages",
-        "Logging practices"
+        "Embedded vs client-server databases",
+        "SQLite WAL mode and concurrency",
+        "When to scale out a database"
       ],
       "rubric": [
         {
-          "id": "errmw",
-          "concept": "Express error-handling middleware (four arguments)",
+          "id": "embedded",
+          "concept": "SQLite is a file inside the app, with no separate database server",
           "keywords": [
-            "error handler",
-            "error handling",
-            "error middleware",
-            "middleware",
-            "four arguments",
-            "4 arguments",
-            "err req res next",
-            "central",
-            "centralized",
-            "centralised",
-            "एरर हैंडलर",
-            "मिडलवेयर",
-            "மிடில்வேர்",
-            "മിഡിൽവെയർ"
+            "file",
+            "single file",
+            "embedded",
+            "no server",
+            "no separate server",
+            "serverless",
+            "inside the app",
+            "local",
+            "no setup",
+            "setup",
+            "install",
+            "lightweight",
+            "फ़ाइल",
+            "फाइल",
+            "ஃபைல்",
+            "ഫയൽ"
           ],
           "citation": {
             "file": "server.js",
-            "startLine": 32,
-            "endLine": 32
+            "startLine": 10,
+            "endLine": 10
           },
-          "followUp": "What makes Express treat this function as an error handler?"
+          "followUp": "Where does SQLite keep the data, and what has to be running for the app to reach it?"
         },
         {
-          "id": "generic",
-          "concept": "Returns status or 500 with a generic message unless safe to expose",
+          "id": "fit",
+          "concept": "Enough for a small app running on one machine",
           "keywords": [
-            "500",
-            "generic",
-            "status",
-            "expose",
-            "exposed",
-            "safe",
-            "something went wrong",
-            "internal server error",
-            "message",
-            "जेनेरिक",
-            "ஜெனரிக்",
-            "ജെനറിക്"
+            "small",
+            "one machine",
+            "single machine",
+            "one server",
+            "single server",
+            "campus",
+            "few users",
+            "low traffic",
+            "prototype",
+            "college",
+            "छोटा",
+            "छोटी",
+            "சிறிய",
+            "ചെറിയ"
           ],
           "citation": {
             "file": "server.js",
-            "startLine": 34,
-            "endLine": 34
+            "startLine": 10,
+            "endLine": 10
           },
-          "followUp": "What does the client see when an unexpected error happens?"
+          "followUp": "Why is SQLite enough for an app of this size?"
         },
         {
-          "id": "leak",
-          "concept": "Avoids leaking stack traces or SQL details",
+          "id": "wal",
+          "concept": "WAL mode and transactions handle one writer at a time safely",
           "keywords": [
-            "leak",
-            "leaking",
-            "stack trace",
-            "stack traces",
-            "sensitive",
-            "security",
-            "secure",
-            "hide",
-            "hidden",
-            "private",
-            "details",
-            "internal",
-            "reveal",
-            "सुरक्षा",
-            "सिक्योरिटी",
-            "லீக்",
-            "ലീക്ക്"
+            "wal",
+            "write ahead",
+            "write-ahead",
+            "journal",
+            "one writer",
+            "single writer",
+            "one write",
+            "lock",
+            "locking",
+            "concurrent",
+            "concurrency",
+            "transaction",
+            "at the same time",
+            "reads"
           ],
           "citation": {
             "file": "server.js",
-            "startLine": 31,
-            "endLine": 31
+            "startLine": 11,
+            "endLine": 11
           },
-          "followUp": "Why not send the raw error back to the user?"
+          "followUp": "What does WAL mode change about reads and writes?"
         },
         {
-          "id": "log",
-          "concept": "Logs only the message on the server",
+          "id": "switch",
+          "concept": "Switch to PostgreSQL for many servers, many writers, or replication",
           "keywords": [
-            "log",
-            "logs",
-            "logged",
-            "logging",
-            "console",
-            "console error",
-            "लॉग",
-            "லாக்",
-            "ലോഗ്"
+            "postgres",
+            "postgresql",
+            "scale",
+            "scaling",
+            "many users",
+            "more users",
+            "multiple servers",
+            "several servers",
+            "many writers",
+            "replication",
+            "backup",
+            "backups",
+            "grow",
+            "growth",
+            "production",
+            "mysql",
+            "स्केल",
+            "ஸ்கேல்",
+            "സ്കെയിൽ"
           ],
           "citation": {
             "file": "server.js",
-            "startLine": 33,
-            "endLine": 33
+            "startLine": 10,
+            "endLine": 10
           },
-          "followUp": "What does the handler log, and where?"
+          "followUp": "What would make you move this app to PostgreSQL?"
         }
       ]
     }

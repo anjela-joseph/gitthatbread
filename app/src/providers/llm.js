@@ -1,6 +1,16 @@
 'use strict';
 // LLM provider interface: { enabled: bool, complete({system, user, maxTokens}) -> Promise<string> }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MAX_RATE_WAIT_SEC = 12;
+
+/** Seconds a 429 asks us to wait: Retry-After header, else "try again in 3.15s" in the body (Groq). null if unknown. */
+async function retryAfterSec(res) {
+  const h = res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : null;
+  if (h !== null && h !== '' && Number.isFinite(Number(h))) return Number(h);
+  try { const m = /try again in ([\d.]+)s/i.exec(await res.clone().text()); return m ? Number(m[1]) : null; } catch { return null; }
+}
+
 function createLlm(config, fetchImpl = globalThis.fetch) {
   if (config.llmProvider === 'anthropic' && config.anthropicKey) {
     return {
@@ -48,15 +58,23 @@ function createLlm(config, fetchImpl = globalThis.fetch) {
       return err;
     };
     const call = async (payload) => {
-      try {
-        return await fetchImpl(`${config.llmBaseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${config.llmApiKey}` },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(25000),
-        });
-      } catch (e) {
-        throw fail(e && e.name === 'TimeoutError' ? 'LLM request timed out' : 'LLM request failed');
+      // A short per-minute token limit (e.g. Groq free tier) answers 429 "try again in Xs": wait once, then retry.
+      for (let attempt = 0; ; attempt++) {
+        let res;
+        try {
+          res = await fetchImpl(`${config.llmBaseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${config.llmApiKey}` },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(25000),
+          });
+        } catch (e) {
+          throw fail(e && e.name === 'TimeoutError' ? 'LLM request timed out' : 'LLM request failed');
+        }
+        if (res.status !== 429 || attempt >= 1) return res;
+        const wait = await retryAfterSec(res);
+        if (wait === null || wait > MAX_RATE_WAIT_SEC) return res;
+        await sleep(Math.ceil(wait * 1000) + 250);
       }
     };
     return {
@@ -73,7 +91,9 @@ function createLlm(config, fetchImpl = globalThis.fetch) {
         if (res.status === 400) {
           let body = '';
           try { body = await res.text(); } catch { /* ignore */ }
-          if (/response_format/i.test(body)) {
+          // Unsupported JSON mode, or JSON mode rejected the model's output (Groq: json_validate_failed):
+          // ask again without it; callers parse loosely and fall back to 'unsure'.
+          if (/response_format|json_validate_failed/i.test(body)) {
             delete payload.response_format;
             res = await call(payload);
           } else throw fail('LLM provider returned HTTP 400', 400);
