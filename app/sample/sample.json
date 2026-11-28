@@ -1,0 +1,847 @@
+{
+  "repo": {
+    "owner": "sample",
+    "repo": "campus-events",
+    "sha": "sample0",
+    "folder": "",
+    "readmeFile": "README.md",
+    "files": [
+      {
+        "path": "server.js",
+        "summary": "Express entry point: opens SQLite, applies the schema, mounts the event routes and an error handler."
+      },
+      {
+        "path": "routes/registrations.js",
+        "summary": "Register/cancel endpoints; registration uses one transaction plus a UNIQUE constraint to stop duplicates and overbooking."
+      },
+      {
+        "path": "routes/events.js",
+        "summary": "List, fetch and create events; the list query computes seats left with a LEFT JOIN."
+      },
+      {
+        "path": "db/schema.sql",
+        "summary": "Tables for events and registrations, with CHECK(capacity > 0) and UNIQUE(event_id, student_id)."
+      },
+      {
+        "path": "middleware/validate.js",
+        "summary": "Hand-written request validators for registrations and new events."
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "q1",
+      "kind": "walkthrough",
+      "file": "server.js",
+      "startLine": 15,
+      "endLine": 25,
+      "text": "Walk me through your project.",
+      "explanation": "This is a campus event registration API built with Express and SQLite. server.js creates the app, parses JSON, attaches the database to every request, and mounts the events and registrations routes. Students list events, register for one seat each, and cancel. The interesting part is registration, where a transaction and a UNIQUE constraint keep seat counts and duplicates correct.",
+      "explanationCitations": [
+        {
+          "file": "server.js",
+          "startLine": 15,
+          "endLine": 25
+        },
+        {
+          "file": "routes/registrations.js",
+          "startLine": 14,
+          "endLine": 14
+        }
+      ],
+      "revisionConcepts": [
+        "Express middleware and routers",
+        "REST API design",
+        "SQLite as an embedded database"
+      ],
+      "rubric": [
+        {
+          "id": "purpose",
+          "concept": "Purpose: event registration for students",
+          "keywords": [
+            "event registration",
+            "events",
+            "event",
+            "registration",
+            "register",
+            "registering",
+            "registrations",
+            "student",
+            "students",
+            "campus",
+            "college",
+            "sign up",
+            "signup",
+            "enroll",
+            "seat",
+            "seats",
+            "booking",
+            "रजिस्ट्रेशन",
+            "इवेंट",
+            "पंजीकरण",
+            "छात्र",
+            "स्टूडेंट",
+            "நிகழ்வு",
+            "மாணவர்",
+            "பதிவு",
+            "ഇവന്റ്",
+            "വിദ്യാർത്ഥി",
+            "രജിസ്ട്രേഷൻ"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 1,
+            "endLine": 1
+          },
+          "followUp": "What problem does this project solve, and who uses it?"
+        },
+        {
+          "id": "stack",
+          "concept": "Stack: Express and SQLite",
+          "keywords": [
+            "express",
+            "expressjs",
+            "express js",
+            "sqlite",
+            "sqlite3",
+            "sql lite",
+            "better sqlite3",
+            "node",
+            "nodejs",
+            "node js",
+            "backend",
+            "rest api",
+            "database",
+            "एक्सप्रेस",
+            "एसक्यूलाइट",
+            "डेटाबेस",
+            "नोड",
+            "எக்ஸ்பிரஸ்",
+            "டேட்டாபேஸ்",
+            "എക്സ്പ്രസ്",
+            "ഡാറ്റാബേസ്"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 2,
+            "endLine": 5
+          },
+          "followUp": "Which framework and database does the project use, and why those?"
+        },
+        {
+          "id": "flow",
+          "concept": "Key flow: the register endpoint",
+          "keywords": [
+            "register endpoint",
+            "register route",
+            "register api",
+            "post register",
+            "register request",
+            "registers",
+            "transaction",
+            "unique",
+            "duplicate",
+            "capacity",
+            "last seat",
+            "overbook",
+            "overbooking",
+            "seats left",
+            "book a seat",
+            "ट्रांजैक्शन",
+            "ट्रांज़ैक्शन",
+            "यूनिक",
+            "डुप्लिकेट",
+            "ட்ரான்சாக்ஷன்",
+            "யூனிக்",
+            "ട്രാൻസാക്ഷൻ",
+            "യുണീക്"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 9,
+            "endLine": 44
+          },
+          "followUp": "Walk me through what happens when a student taps register."
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "kind": "code",
+      "file": "db/schema.sql",
+      "startLine": 16,
+      "endLine": 18,
+      "text": "How does your design stop the same student registering twice for one event?",
+      "explanation": "The registrations table has UNIQUE (event_id, student_id), so the database itself rejects a second row for the same pair, even if two requests arrive together. The route catches the SQLITE_CONSTRAINT_UNIQUE error and turns it into a friendly 409 response instead of a crash.",
+      "explanationCitations": [
+        {
+          "file": "db/schema.sql",
+          "startLine": 16,
+          "endLine": 18
+        },
+        {
+          "file": "routes/registrations.js",
+          "startLine": 32,
+          "endLine": 38
+        }
+      ],
+      "revisionConcepts": [
+        "UNIQUE constraints and composite keys",
+        "Handling database errors in application code",
+        "HTTP 409 Conflict"
+      ],
+      "rubric": [
+        {
+          "id": "unique",
+          "concept": "UNIQUE constraint on (event_id, student_id)",
+          "keywords": [
+            "unique",
+            "uniqueness",
+            "unique constraint",
+            "unique key",
+            "composite",
+            "composite key",
+            "event id and student id",
+            "यूनिक",
+            "अद्वितीय",
+            "யூனிக்",
+            "தனித்துவ",
+            "യുണീക്"
+          ],
+          "citation": {
+            "file": "db/schema.sql",
+            "startLine": 16,
+            "endLine": 18
+          },
+          "followUp": "Which database feature enforces one seat per student per event?"
+        },
+        {
+          "id": "duplicate",
+          "concept": "Database rejects duplicate registrations, even in a race",
+          "keywords": [
+            "duplicate",
+            "duplicates",
+            "duplication",
+            "twice",
+            "same student",
+            "same pair",
+            "already registered",
+            "double",
+            "dobara",
+            "do baar",
+            "दो बार",
+            "दोबारा",
+            "डुप्लिकेट",
+            "டூப்ளிகேட்",
+            "இரண்டு முறை",
+            "ഡ്യൂപ്ലിക്കേറ്റ്",
+            "രണ്ടു തവണ"
+          ],
+          "citation": {
+            "file": "db/schema.sql",
+            "startLine": 16,
+            "endLine": 18
+          },
+          "followUp": "What if two identical requests arrive at the same moment?"
+        },
+        {
+          "id": "error409",
+          "concept": "Route turns the constraint error into HTTP 409",
+          "keywords": [
+            "409",
+            "conflict",
+            "catch",
+            "try catch",
+            "sqlite constraint unique",
+            "constraint error",
+            "friendly",
+            "already registered",
+            "exception",
+            "कॉन्फ्लिक्ट",
+            "एरर",
+            "பிழை",
+            "എറർ"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 32,
+            "endLine": 38
+          },
+          "followUp": "What does the route do when the database rejects the insert?"
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "kind": "code",
+      "file": "routes/registrations.js",
+      "startLine": 14,
+      "endLine": 25,
+      "text": "Two students tap register for the last seat at the same moment. What stops the event being overbooked?",
+      "explanation": "The capacity check and the insert run inside a single database transaction started with immediate(), which takes the write lock up front. So the second request waits, then sees the updated COUNT and gets 'Event is full'. Without the transaction, both could read the same count and both insert, which is a race condition.",
+      "explanationCitations": [
+        {
+          "file": "routes/registrations.js",
+          "startLine": 14,
+          "endLine": 14
+        },
+        {
+          "file": "routes/registrations.js",
+          "startLine": 20,
+          "endLine": 25
+        },
+        {
+          "file": "routes/registrations.js",
+          "startLine": 41,
+          "endLine": 42
+        }
+      ],
+      "revisionConcepts": [
+        "Database transactions and ACID",
+        "Race conditions and locking",
+        "Check-then-act bugs"
+      ],
+      "rubric": [
+        {
+          "id": "transaction",
+          "concept": "Check and insert run in one transaction",
+          "keywords": [
+            "transaction",
+            "transactions",
+            "atomic",
+            "atomically",
+            "together",
+            "ek saath",
+            "ek sath",
+            "ट्रांजैक्शन",
+            "ट्रांज़ैक्शन",
+            "एक साथ",
+            "ட்ரான்சாக்ஷன்",
+            "ஒன்றாக",
+            "ട്രാൻസാക്ഷൻ",
+            "ഒരുമിച്ച്"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 14,
+            "endLine": 14
+          },
+          "followUp": "What groups the capacity check and the insert together?"
+        },
+        {
+          "id": "immediate",
+          "concept": "immediate() takes the write lock up front",
+          "keywords": [
+            "immediate",
+            "lock",
+            "locks",
+            "locked",
+            "write lock",
+            "locking",
+            "second request waits",
+            "taala",
+            "ताला",
+            "लॉक",
+            "ലോക്ക്",
+            "லாக்"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 41,
+            "endLine": 42
+          },
+          "followUp": "What does immediate() do differently from a normal transaction?"
+        },
+        {
+          "id": "count",
+          "concept": "Seat count is checked against capacity before insert",
+          "keywords": [
+            "count",
+            "capacity",
+            "full",
+            "event is full",
+            "seats left",
+            "seat count",
+            "taken",
+            "last seat",
+            "कैपेसिटी",
+            "फुल",
+            "கொள்ளளவு",
+            "ശേഷി"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 20,
+            "endLine": 25
+          },
+          "followUp": "What is compared against capacity before the row is inserted?"
+        },
+        {
+          "id": "race",
+          "concept": "Without it, a race condition could overbook",
+          "keywords": [
+            "race",
+            "race condition",
+            "overbook",
+            "overbooked",
+            "overbooking",
+            "same count",
+            "concurrent",
+            "concurrency",
+            "simultaneous",
+            "simultaneously",
+            "at the same time",
+            "ek hi time",
+            "रेस कंडीशन",
+            "रेस",
+            "एक ही समय",
+            "ओवरबुक",
+            "ரேஸ்",
+            "ஒரே நேரத்தில்",
+            "റേസ്",
+            "ഒരേ സമയം"
+          ],
+          "citation": {
+            "file": "routes/registrations.js",
+            "startLine": 20,
+            "endLine": 25
+          },
+          "followUp": "What could go wrong if the check and insert were not together?"
+        }
+      ]
+    },
+    {
+      "id": "q4",
+      "kind": "code",
+      "file": "routes/events.js",
+      "startLine": 7,
+      "endLine": 20,
+      "text": "Explain how the events list works out how many seats are left.",
+      "explanation": "The query LEFT JOINs registrations onto events, groups by event, and subtracts COUNT of registrations from capacity to get seats_left. A LEFT JOIN is used so events with zero registrations still appear. It also filters to events that start in the future and sorts by start time.",
+      "explanationCitations": [
+        {
+          "file": "routes/events.js",
+          "startLine": 8,
+          "endLine": 18
+        }
+      ],
+      "revisionConcepts": [
+        "SQL JOINs (LEFT vs INNER)",
+        "GROUP BY and aggregate functions",
+        "Parameterised queries"
+      ],
+      "rubric": [
+        {
+          "id": "leftjoin",
+          "concept": "LEFT JOIN registrations onto events",
+          "keywords": [
+            "left join",
+            "join",
+            "joins",
+            "joined",
+            "जॉइन",
+            "ஜாயின்",
+            "ജോയിൻ"
+          ],
+          "citation": {
+            "file": "routes/events.js",
+            "startLine": 13,
+            "endLine": 13
+          },
+          "followUp": "Which kind of JOIN keeps events that have no registrations?"
+        },
+        {
+          "id": "count",
+          "concept": "seats_left = capacity minus COUNT, grouped by event",
+          "keywords": [
+            "count",
+            "capacity",
+            "minus",
+            "subtract",
+            "subtracts",
+            "seats left",
+            "seats_left",
+            "group by",
+            "grouped",
+            "aggregate",
+            "कैपेसिटी",
+            "घटा",
+            "கொள்ளளவு",
+            "ശേഷി"
+          ],
+          "citation": {
+            "file": "routes/events.js",
+            "startLine": 10,
+            "endLine": 11
+          },
+          "followUp": "How is the number of remaining seats calculated?"
+        },
+        {
+          "id": "filter",
+          "concept": "Only future events, sorted by start time",
+          "keywords": [
+            "future",
+            "upcoming",
+            "starts at",
+            "start time",
+            "sorted",
+            "sort",
+            "order by",
+            "ordered",
+            "datetime now",
+            "filter",
+            "आने वाले",
+            "आगामी",
+            "வரவிருக்கும்",
+            "വരാനിരിക്കുന്ന"
+          ],
+          "citation": {
+            "file": "routes/events.js",
+            "startLine": 14,
+            "endLine": 16
+          },
+          "followUp": "Which events does the list query return, and in what order?"
+        }
+      ]
+    },
+    {
+      "id": "q5",
+      "kind": "code",
+      "file": "middleware/validate.js",
+      "startLine": 8,
+      "endLine": 18,
+      "text": "Why validate registration input in middleware, and what does it check?",
+      "explanation": "Validation lives in middleware so every route gets the same checks and handlers can assume clean data. It requires a studentId of 6 to 12 uppercase letters or digits using a regex, and a name of 2 to 80 characters, and returns 400 otherwise. It also trims the name before calling next().",
+      "explanationCitations": [
+        {
+          "file": "middleware/validate.js",
+          "startLine": 8,
+          "endLine": 18
+        }
+      ],
+      "revisionConcepts": [
+        "Express middleware chain",
+        "Input validation and regular expressions",
+        "HTTP 400 vs 409 status codes"
+      ],
+      "rubric": [
+        {
+          "id": "middleware",
+          "concept": "Validation in middleware shared by routes",
+          "keywords": [
+            "middleware",
+            "middlewares",
+            "before the route",
+            "before handler",
+            "next",
+            "reuse",
+            "reusable",
+            "same checks",
+            "every route",
+            "मिडलवेयर",
+            "மிடில்வேர்",
+            "മിഡിൽവെയർ"
+          ],
+          "citation": {
+            "file": "middleware/validate.js",
+            "startLine": 8,
+            "endLine": 18
+          },
+          "followUp": "Why put validation in middleware instead of inside each route?"
+        },
+        {
+          "id": "studentid",
+          "concept": "studentId: 6 to 12 uppercase letters or digits (regex)",
+          "keywords": [
+            "regex",
+            "regular expression",
+            "pattern",
+            "student id",
+            "studentid",
+            "uppercase",
+            "capital",
+            "digits",
+            "alphanumeric",
+            "6 to 12",
+            "six to twelve",
+            "रेगेक्स",
+            "रेगुलर एक्सप्रेशन",
+            "ரெஜெக்ஸ்",
+            "റെജെക്സ്"
+          ],
+          "citation": {
+            "file": "middleware/validate.js",
+            "startLine": 10,
+            "endLine": 12
+          },
+          "followUp": "What format must a studentId have?"
+        },
+        {
+          "id": "name",
+          "concept": "name: 2 to 80 characters, trimmed",
+          "keywords": [
+            "name",
+            "trim",
+            "trims",
+            "trimmed",
+            "length",
+            "characters",
+            "2 to 80",
+            "two to eighty",
+            "नाम",
+            "பெயர்",
+            "പേര്"
+          ],
+          "citation": {
+            "file": "middleware/validate.js",
+            "startLine": 13,
+            "endLine": 16
+          },
+          "followUp": "What rules apply to the name field?"
+        },
+        {
+          "id": "status400",
+          "concept": "Returns HTTP 400 on bad input",
+          "keywords": [
+            "400",
+            "bad request",
+            "reject",
+            "rejects",
+            "rejected",
+            "invalid",
+            "validation error",
+            "status 400",
+            "अमान्य",
+            "தவறான",
+            "അസാധുവായ"
+          ],
+          "citation": {
+            "file": "middleware/validate.js",
+            "startLine": 4,
+            "endLine": 6
+          },
+          "followUp": "What status code is returned when validation fails?"
+        }
+      ]
+    },
+    {
+      "id": "q6",
+      "kind": "code",
+      "file": "server.js",
+      "startLine": 31,
+      "endLine": 35,
+      "text": "What does the central error handler do and why is it written that way?",
+      "explanation": "It is an Express error-handling middleware with four arguments. It logs only the message, then returns the error's status, or 500, with a generic message unless the error is marked safe to expose. That avoids leaking stack traces or SQL details to users.",
+      "explanationCitations": [
+        {
+          "file": "server.js",
+          "startLine": 31,
+          "endLine": 35
+        }
+      ],
+      "revisionConcepts": [
+        "Express error-handling middleware",
+        "Secure error messages",
+        "Logging practices"
+      ],
+      "rubric": [
+        {
+          "id": "errmw",
+          "concept": "Express error-handling middleware (four arguments)",
+          "keywords": [
+            "error handler",
+            "error handling",
+            "error middleware",
+            "middleware",
+            "four arguments",
+            "4 arguments",
+            "err req res next",
+            "central",
+            "centralized",
+            "centralised",
+            "एरर हैंडलर",
+            "मिडलवेयर",
+            "மிடில்வேர்",
+            "മിഡിൽവെയർ"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 32,
+            "endLine": 32
+          },
+          "followUp": "What makes Express treat this function as an error handler?"
+        },
+        {
+          "id": "generic",
+          "concept": "Returns status or 500 with a generic message unless safe to expose",
+          "keywords": [
+            "500",
+            "generic",
+            "status",
+            "expose",
+            "exposed",
+            "safe",
+            "something went wrong",
+            "internal server error",
+            "message",
+            "जेनेरिक",
+            "ஜெனரிக்",
+            "ജെനറിക്"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 34,
+            "endLine": 34
+          },
+          "followUp": "What does the client see when an unexpected error happens?"
+        },
+        {
+          "id": "leak",
+          "concept": "Avoids leaking stack traces or SQL details",
+          "keywords": [
+            "leak",
+            "leaking",
+            "stack trace",
+            "stack traces",
+            "sensitive",
+            "security",
+            "secure",
+            "hide",
+            "hidden",
+            "private",
+            "details",
+            "internal",
+            "reveal",
+            "सुरक्षा",
+            "सिक्योरिटी",
+            "லீக்",
+            "ലീക്ക്"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 31,
+            "endLine": 31
+          },
+          "followUp": "Why not send the raw error back to the user?"
+        },
+        {
+          "id": "log",
+          "concept": "Logs only the message on the server",
+          "keywords": [
+            "log",
+            "logs",
+            "logged",
+            "logging",
+            "console",
+            "console error",
+            "लॉग",
+            "லாக்",
+            "ലോഗ്"
+          ],
+          "citation": {
+            "file": "server.js",
+            "startLine": 33,
+            "endLine": 33
+          },
+          "followUp": "What does the handler log, and where?"
+        }
+      ]
+    }
+  ],
+  "exampleFeedback": {
+    "label": "Prerecorded example: not your answer",
+    "questionId": "q3",
+    "fictionalAnswer": "I used a transaction so that checking the count and inserting happens together. Also I think I used UNIQUE to stop two people booking the last seat.",
+    "grade": {
+      "verdict": "partial",
+      "claims": [
+        {
+          "text": "The count check and the insert happen together in one transaction.",
+          "status": "supported",
+          "citations": [
+            {
+              "file": "routes/registrations.js",
+              "startLine": 14,
+              "endLine": 14
+            },
+            {
+              "file": "routes/registrations.js",
+              "startLine": 20,
+              "endLine": 25
+            }
+          ]
+        },
+        {
+          "text": "The UNIQUE constraint stops two people booking the last seat.",
+          "status": "unsupported",
+          "citations": [
+            {
+              "file": "db/schema.sql",
+              "startLine": 16,
+              "endLine": 18
+            }
+          ]
+        }
+      ],
+      "feedback": "Good: you named the transaction as the fix. But UNIQUE(event_id, student_id) only blocks the same student twice; it does not limit seats. Capacity is protected by the COUNT check running under the write lock from immediate().",
+      "citedExplanation": "The capacity check and insert run in one immediate() transaction, so the second request sees the updated count. UNIQUE handles duplicate students, a different problem.",
+      "followUp": "What exactly does immediate() change compared with a normal transaction?",
+      "weakestClaim": "The UNIQUE constraint stops two people booking the last seat.",
+      "revisionConcepts": [
+        "Database transactions and ACID",
+        "Race conditions and locking",
+        "UNIQUE constraints and composite keys"
+      ]
+    },
+    "report": {
+      "label": "Prerecorded example: not your answer",
+      "fileMap": [
+        {
+          "file": "server.js",
+          "status": "explained"
+        },
+        {
+          "file": "routes/registrations.js",
+          "status": "partial"
+        },
+        {
+          "file": "routes/events.js",
+          "status": "couldnt_explain"
+        },
+        {
+          "file": "db/schema.sql",
+          "status": "unsure"
+        },
+        {
+          "file": "middleware/validate.js",
+          "status": "not_covered"
+        }
+      ],
+      "turns": [
+        {
+          "questionId": "q1",
+          "verdict": "correct"
+        },
+        {
+          "questionId": "q3",
+          "verdict": "partial"
+        },
+        {
+          "questionId": "q4",
+          "verdict": "incorrect"
+        },
+        {
+          "questionId": "q2",
+          "verdict": "unsure"
+        }
+      ],
+      "revisionConcepts": [
+        "Database transactions and ACID",
+        "Race conditions and locking",
+        "SQL JOINs (LEFT vs INNER)",
+        "UNIQUE constraints and composite keys"
+      ],
+      "source": "prerecorded"
+    }
+  }
+}

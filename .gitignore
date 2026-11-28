@@ -1,0 +1,4 @@
+.env
+app/data/
+node_modules/
+

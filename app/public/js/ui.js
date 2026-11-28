@@ -1,0 +1,127 @@
+// Shared UI pieces used by viva, pitch and the router.
+import { h, sleep } from './dom.js';
+import { api } from './api.js';
+import * as idb from './idb.js';
+
+/** Panel shown when the mic can't be used. err.code: denied | insecure | nomic | unsupported | mic_error */
+export function micErrorPanel(err, retry) {
+  const code = err && err.code;
+  if (code === 'insecure') {
+    return h('section', { class: 'card warn', role: 'alert' },
+      h('h2', {}, 'Microphone needs HTTPS'),
+      h('p', {}, 'Browsers only allow microphone access on secure pages. This page was opened over plain http from another device (for example your laptop\'s LAN address).'),
+      h('p', {}, 'Ask whoever runs the server to start the optional HTTPS profile: ', h('code', {}, 'docker compose --profile https up'), ', then open ', h('code', {}, 'https://<computer-ip>'), ' on your phone and accept the certificate warning once.'));
+  }
+  if (code === 'denied') return denied(retry);
+  return h('section', { class: 'card warn', role: 'alert' },
+    h('h2', {}, code === 'nomic' ? 'No microphone found' : 'Microphone problem'),
+    h('p', {}, (err && err.message) || 'Could not start recording.'),
+    retry && h('button', { class: 'btn', type: 'button', onclick: retry }, 'Retry'));
+}
+
+function denied(retry) {
+  return h('section', { class: 'card warn', role: 'alert' },
+    h('h2', {}, 'Microphone is blocked'),
+    h('p', {}, 'This app is voice-only, so it needs the microphone. On Android Chrome:'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'Tap the lock icon (or the tune icon) at the left of the address bar.'),
+      h('li', {}, 'Tap Permissions.'),
+      h('li', {}, 'Tap Microphone and choose Allow.'),
+      h('li', {}, 'Come back here and tap Retry.')),
+    retry && h('button', { class: 'btn primary', type: 'button', onclick: retry }, 'Retry'));
+}
+
+/** Audio element for a Blob. Returns {el, revoke}. */
+export function audioFor(blob) {
+  const url = URL.createObjectURL(blob);
+  const el = h('audio', { controls: true, src: url, preload: 'metadata', class: 'audio' });
+  return { el, revoke: () => URL.revokeObjectURL(url) };
+}
+
+/**
+ * Transcript confirm step: Play / Re-record / Keep. `attention` highlights the card
+ * (low confidence, or speech detected but empty transcript).
+ */
+export function confirmPanel({ transcript, blob, attention, note, onRerecord, onKeep, keepLabel = 'Keep' }) {
+  let player = null;
+  const play = h('button', { class: 'btn', type: 'button', onclick: () => {
+    if (!blob) return;
+    if (!player) player = new Audio(URL.createObjectURL(blob));
+    player.currentTime = 0; player.play().catch(() => {});
+  } }, 'Play');
+  const empty = !transcript || !transcript.trim();
+  return h('section', { class: 'card confirm' + (attention ? ' attention' : ''), 'aria-label': 'Confirm your answer' },
+    h('h2', {}, 'Did we hear you right?'),
+    h('blockquote', { class: 'transcript' + (empty ? ' empty' : '') }, empty ? '(no words picked up)' : transcript),
+    note && h('p', { class: 'note' }, note),
+    h('div', { class: 'row' },
+      play,
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (player) player.pause(); onRerecord(); } }, 'Re-record'),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => { if (player) player.pause(); onKeep(); } }, keepLabel)));
+}
+
+/**
+ * Save the recording locally FIRST, then get a transcript (server STT if available, else live text).
+ * Returns {transcript, confidence, source, note}.
+ */
+export async function captureTranscript({ turnId, blob, kind, lang, liveText, config }) {
+  try { await idb.saveRecording(turnId, blob, { kind }); } catch { /* storage blocked: continue */ }
+  let note = null;
+  if (config && config.stt) {
+    await idb.savePending({ turnId, kind, stage: 'transcribe', lang });
+    try {
+      const r = await api.transcribe(turnId, blob, lang);
+      await idb.deletePending(turnId);
+      if (r && r.available !== false && typeof r.transcript === 'string') {
+        return { transcript: r.transcript, confidence: r.confidence || 'high', source: 'server', note };
+      }
+    } catch { note = 'Could not reach speech-to-text, so this is the live browser transcript.'; }
+  }
+  return { transcript: liveText || '', confidence: liveText ? 'high' : 'low', source: 'live', note };
+}
+
+/** Run a grade call with a pending record so it resumes after reload. */
+export async function gradeWithPending(turnId, kind, payload, call) {
+  await idb.savePending({ turnId, kind, stage: 'grade', payload });
+  const r = await call();
+  await idb.deletePending(turnId);
+  return r;
+}
+
+/** Resume unfinished turns found in IndexedDB. Returns number resumed. Best effort. */
+export async function resumePending() {
+  const list = await idb.listPending();
+  let n = 0;
+  for (const p of list) {
+    try {
+      if (p.stage === 'transcribe') {
+        const rec = await idb.getRecording(p.turnId);
+        if (rec && rec.blob) await api.transcribe(p.turnId, rec.blob, p.lang); // server caches transcript
+      } else if (p.stage === 'grade' && p.payload) {
+        await (p.kind === 'pitch' ? api.pitchGrade(p.turnId, p.payload) : api.grade(p.turnId, p.payload));
+      }
+      await idb.deletePending(p.turnId); n++;
+    } catch { /* leave for next reload */ }
+    await sleep(0);
+  }
+  return n;
+}
+
+export const VERDICT_LABEL = {
+  correct: 'Correct', partial: 'Partly right', incorrect: 'Not quite', no_answer: 'No answer', unsure: 'Unsure', skipped: 'Skipped',
+};
+export const STATUS_LABEL = {
+  explained: 'Explained', partial: 'Partial', couldnt_explain: 'Couldn\'t explain', unsure: 'Unsure', not_covered: 'Not covered',
+  supported: 'Supported', unsupported: 'Unsupported',
+};
+
+/** Banner + concept checklist for keyword-method grades (no AI, no score). Returns null for other grades. */
+export function keywordPanel(r) {
+  if (!r || r.method !== 'keyword') return null;
+  const items = (r.claims || []).map((c) => h('li', {}, chip(c.status === 'supported' ? 'supported' : 'unsure', c.status === 'supported' ? '✓' : 'missing'), ' ', c.text));
+  return h('div', { class: 'keyword-check' },
+    h('p', { class: 'kw-banner', role: 'note' }, h('strong', {}, r.label || 'Keyword check, not AI grading'), '. It looks for key words only and cannot judge meaning.'),
+    items.length ? h('ul', { class: 'claims concepts' }, items) : null);
+}
+
+export function chip(kind, text) { return h('span', { class: 'chip ' + kind }, text); }

@@ -1,0 +1,8 @@
+# Internal CA certificate: phones must trust Caddy's root CA to use the mic over LAN.
+:443 {
+	tls internal
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy app:3000
+}

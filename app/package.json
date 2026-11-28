@@ -1,0 +1,16 @@
+{
+  "name": "gitthatbread",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-first mock interviewer for campus placements",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "test": "node --no-warnings --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16"
+  }
+}
