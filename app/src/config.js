@@ -42,6 +42,9 @@ function loadConfig(env = process.env) {
     sttModel: str(env.STT_MODEL, 'whisper-1'),
     // Wispr Flow for Code Viva answers (HR Pitch always uses the STT_* provider). Unset = Viva uses STT_* too.
     wisprKey: str(env.WISPR_API_KEY),
+    sarvamKey: str(env.SARVAM_API_KEY),
+    sarvamBaseUrl: str(env.SARVAM_BASE_URL, 'https://api.sarvam.ai').replace(/\/+$/, ''),
+    sarvamModel: str(env.SARVAM_MODEL, 'saaras:v4'),
     wisprBaseUrl: str(env.WISPR_BASE_URL, 'https://platform-api.wisprflow.ai/api/v1/dash').replace(/\/+$/, ''),
     githubToken: str(env.GITHUB_TOKEN),
     dailyLlmCap: num(env.DAILY_LLM_CALLS_CAP, 300),

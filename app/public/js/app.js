@@ -106,12 +106,13 @@ function home() {
   const status = h('ul', { class: 'status', 'aria-label': 'What is switched on' },
     h('li', { class: config.llm ? 'on' : 'off' }, config.llm ? 'AI grading is on.'
       : 'AI grading is off. The sample project uses a keyword check, and your own repos use compare mode.'),
-    h('li', { class: config.stt || config.wispr ? 'on' : 'off' }, config.stt || config.wispr ? 'Server speech-to-text is on.' : 'Transcripts come from your browser\'s speech recognition.'));
+    h('li', { class: config.stt || config.wispr || config.sarvam ? 'on' : 'off' }, config.stt || config.wispr || config.sarvam ? 'Server speech-to-text is on.' : 'Transcripts come from your browser\'s speech recognition.'));
 
   const action = mode === 'viva'
     ? [h('div', { class: 'cta' }, sampleBtn, h('p', { class: 'cta-note' }, 'Six questions about a small campus event-registration app built with Express and SQLite.')),
       h('form', { class: 'repoform', onsubmit: (e) => { e.preventDefault(); analyze(goBtn); } },
-        h('label', { for: 'repo' }, icon('github'), 'Or use your own public GitHub repo'), h('div', { class: 'inline' }, urlIn, goBtn)),
+        h('label', { for: 'repo' }, icon('github'), 'Or use your own public GitHub repo'), h('div', { class: 'inline' }, urlIn, goBtn),
+        codeDisclosure(config)),
       err]
     : h('div', { class: 'cta' }, h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/pitch') }, icon('mic'), 'Start HR pitch'));
 
@@ -207,12 +208,16 @@ async function exampleView() {
 // ---- history ----
 async function historyList() {
   mount(root, h('div', { class: 'screen' }, h('h1', { class: 'title' }, 'History'), h('p', { class: 'muted' }, 'Loading…')));
-  let list;
-  try { const r = await api.sessions(); list = Array.isArray(r) ? r : (r.sessions || []); }
+  let list; let progress = null;
+  try {
+    const [r, pg] = await Promise.all([api.sessions(), api.progress().catch(() => null)]);
+    list = Array.isArray(r) ? r : (r.sessions || []); progress = pg;
+  }
   catch (x) { return mount(root, h('div', { class: 'screen' }, h('h1', { class: 'title' }, 'History'), h('p', { class: 'err' }, errorText(x)))); }
   const del = async (s, li) => { try { await api.deleteSession(s.id); li.remove(); say('Deleted'); } catch (x) { say(errorText(x)); } };
   mount(root, h('div', { class: 'screen' },
     h('h1', { class: 'title' }, 'History'),
+    progressSection(progress),
     list.length ? h('ul', { class: 'rows' }, list.map((s) => {
       const li = h('li', {});
       const when = s.created_at || s.createdAt;
@@ -229,6 +234,30 @@ async function historyList() {
       h('p', { class: 'lead' }, 'No sessions yet. Each viva you finish is saved here with its report.'),
       h('a', { class: 'btn primary', href: '#/' }, 'Start practising')),
     h('nav', { class: 'footlinks', 'aria-label': 'History links' }, h('a', { href: '#/privacy' }, 'Delete all my data'), h('a', { href: '#/' }, 'Home'))));
+}
+
+/** Where a repo's code goes when it is analyzed: shown before the student presses Analyze. */
+function codeDisclosure(config) {
+  const ai = Array.isArray(config.processors) && config.processors.find((p) => p.name === 'AI grading');
+  return ai ? h('p', { class: 'muted small' }, `Analyzing sends this repository's code to ${ai.host}.`) : null;
+}
+
+/** Patterns across finished vivas: how often each skill was explained well, and concepts that keep coming up. */
+function progressSection(p) {
+  if (!p || !p.sessions) return null;
+  const rated = p.skills.filter((s) => s.answered);
+  const weakest = rated.slice().sort((a, b) => a.strong / a.answered - b.strong / b.answered)[0];
+  const next = weakest && weakest.strong < weakest.answered ? ` Practise next: ${weakest.label.toLowerCase()}.` : '';
+  return h('section', { class: 'progress-sec', 'aria-labelledby': 'pg-title' },
+    h('h2', { id: 'pg-title' }, 'Your progress'),
+    h('p', { class: 'muted' }, `From ${p.sessions} finished viva${p.sessions === 1 ? '' : 's'}.${next}`),
+    rated.length ? h('ul', { class: 'skills' }, rated.map((sk) => h('li', {},
+      h('div', { class: 'skill-head' }, h('span', { class: 'skill-name' }, sk.label), h('span', { class: 'skill-count' }, `${sk.strong} of ${sk.answered} explained well`)),
+      h('div', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span', { style: `transform:scaleX(${(sk.strong / sk.answered).toFixed(3)})` }))))) : null,
+    p.concepts.length ? [
+      h('h3', {}, 'Keeps coming up'),
+      h('ul', { class: 'missed' }, p.concepts.map((c) => h('li', {}, h('span', {}, c.name), h('span', { class: 'missed-count' }, `${c.count} ${c.count === 1 ? 'time' : 'times'}`)))),
+    ] : null);
 }
 
 async function historyDetail(id) {
@@ -258,12 +287,22 @@ function privacyView() {
     try { await api.deleteAll(); await idb.clearRecordings(); await idb.clearPending(); state.report = null; state.attempts = []; mount(out, 'Everything was deleted from the server and this device.'); sure.hidden = true; }
     catch (x) { mount(out, errorText(x)); }
   } }, 'Yes, delete everything');
+  // Which outside services get the user's data comes from the server's configured providers (not today's caps).
+  const procs = state.config.processors;
+  const outside = !Array.isArray(procs)
+    ? h('p', { class: 'muted' }, 'Couldn\'t load which services are enabled. Reload when you are online.')
+    : procs.length
+      ? [h('h2', {}, 'Services that receive your data'),
+        h('ul', { class: 'facts' }, procs.map((p) => h('li', {}, `${p.name} (${p.host}) receives ${p.receives}.`)))]
+      : h('p', { class: 'muted' }, 'This server sends nothing to outside services: no speech or AI keys are set.');
   mount(root, h('div', { class: 'screen' },
     h('h1', { class: 'title' }, 'Privacy'),
     h('ul', { class: 'facts' },
-      h('li', {}, 'Your voice recordings stay on this device. The server uses audio in memory to transcribe it, then discards it.'),
+      h('li', {}, 'Recordings are saved on this device; this server does not store audio.'),
       h('li', {}, 'The server keeps transcripts, grades and reports for your sessions, linked to an anonymous cookie, or to your email if you log in.'),
-      h('li', {}, 'Server logs never contain audio, transcripts or emails.')),
+      h('li', {}, 'Server logs never contain audio, transcripts or emails.'),
+      h('li', {}, 'The live transcript uses your browser\'s own speech recognition. In Chrome, that sends your audio to Google.')),
+    outside,
     h('section', { class: 'sheet danger-zone' },
       h('h2', {}, 'Delete everything'),
       h('p', { class: 'muted' }, 'Removes every session, transcript and grade from the server, and every recording from this device. This cannot be undone.'),
@@ -303,9 +342,11 @@ async function initLogin() {
 
 // ---- boot ----
 (async function boot() {
-  try { state.config = { ...state.config, ...(await api.config()) }; } catch { /* offline: defaults, banner shows */ }
+  try { state.config = { ...state.config, ...(await api.config()) }; } catch { /* offline: keep defaults */ }
   initLogin();
   window.addEventListener('hashchange', route);
   route();
   resumePending().then((n) => { if (n) say(`Resumed ${n} unfinished answer${n > 1 ? 's' : ''}.`); });
+  // Installable app + offline screens (service workers need HTTPS or localhost).
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

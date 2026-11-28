@@ -53,13 +53,15 @@ export function runViva({ root, bundle, config, state, go }) {
       sttSupported ? null : h('p', { class: 'dock-note' }, 'No live transcript on this browser'),
       quick));
 
+  const evidence = h('section', { class: 'evidence', 'aria-labelledby': 'cv-label' }, h('h2', { class: 'evidence-label', id: 'cv-label' }, 'Where this lives in your code'), cv.el);
+  let stopCheck = null; // set while the mic check is on screen
+
   mount(root,
     h('div', { class: 'viva' },
       h('div', { class: 'viva-meta' }, h('div', { class: 'viva-prog' }, progress, segbar), langSel),
       h('section', { class: 'q-card', 'aria-label': 'Question' }, qBox, stepper.el),
       notice,
-      h('section', { class: 'evidence', 'aria-labelledby': 'cv-label' }, h('h2', { class: 'evidence-label', id: 'cv-label' }, 'Where this lives in your code'), cv.el),
-      liveBox, panel, dock));
+      evidence, liveBox, panel, dock));
 
   // Space = mic (unless a control has focus, where Space already means "press")
   const onKey = (e) => {
@@ -96,8 +98,87 @@ export function runViva({ root, bundle, config, state, go }) {
     try { sessionId = (await api.createSession('viva', bundle.repoKey)).sessionId; }
     catch (e) { mount(panel, errBox(e, init)); return; }
     clear(panel);
+    if (!micChecked()) {
+      evidence.hidden = true; dock.hidden = true;
+      reveal(qBox, 'Quick check before your first question');
+      stepper.set(-1, 'Make sure the app can hear you, then start.');
+      await micCheck();
+      if (!alive) return;
+      evidence.hidden = false; dock.hidden = false;
+    }
     askQuestion();
   })();
+
+  /** Where answer audio goes, from the server's configured speech services (shown before anything is recorded). */
+  function audioDisclosure(cfg) {
+    if (!cfg || !Array.isArray(cfg.processors)) return 'Your answers may be sent to a speech service. See Privacy.';
+    const speech = cfg.processors.filter((p) => p.receives === 'answer audio').map((p) => p.name);
+    return speech.length
+      ? `Your answers are sent to ${speech.join(' and ')} to be turned into text. Live captions use Chrome's speech service (Google).`
+      : 'Your answers are turned into text by your browser (Chrome uses Google).';
+  }
+
+  function micChecked() { try { return sessionStorage.getItem('gtb-mic-ok') === '1'; } catch { return false; } }
+
+  /**
+   * One check before the first question: asks for the microphone, shows a live level bar, and unlocks
+   * "Start the interview" once it hears speech. A blocked or missing mic shows its fix-it steps here,
+   * not halfway through question 1. Resolves when the student starts (or skips).
+   */
+  function micCheck() {
+    return new Promise((resolve) => {
+      let r = null; let raf = 0; let heardMs = 0; let last = 0; let finished = false;
+      const fill = h('span', { class: 'meter-fill' });
+      const meter = h('div', { class: 'meter', role: 'meter', 'aria-label': 'Microphone level', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
+      const status = h('p', { class: 'check-status' }, 'Tap "Test my mic", then say a few words.');
+      const startBtn = h('button', { class: 'btn primary big wide', type: 'button', disabled: true, onclick: () => finish(true) }, 'Start the interview');
+      const testBtn = h('button', { class: 'btn', type: 'button', onclick: test }, icon('mic'), 'Test my mic');
+      const voiceBtn = h('button', { class: 'btn', type: 'button', onclick: () => tts.speak('This is how the interviewer will sound.') }, icon('speaker'), 'Hear the interviewer');
+      const card = h('section', { class: 'sheet mic-check', 'aria-labelledby': 'mc-title' },
+        h('h2', { id: 'mc-title' }, 'Can the app hear you?'),
+        h('p', { class: 'muted' }, 'Answers are spoken, so check your microphone and volume once before the questions start.'),
+        h('p', { class: 'muted small' }, audioDisclosure(config)),
+        meter, status,
+        h('div', { class: 'actions' }, testBtn, voiceBtn),
+        startBtn,
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => finish(false) }, 'Skip the check'));
+      mount(panel, card);
+
+      async function test() {
+        testBtn.disabled = true; status.textContent = 'Asking your browser for the microphone…';
+        r = new Recorder({});
+        try { await r.prepare(); } catch (e) {
+          r = null; testBtn.disabled = false;
+          mount(panel, micErrorPanel(e, () => { mount(panel, card); test(); }));
+          say('Microphone unavailable'); return;
+        }
+        if (!alive || finished) { r.cancel(); r = null; return; }
+        status.textContent = 'Say a few words. The bar moves while you talk.';
+        last = performance.now();
+        const loop = (now) => {
+          if (!r || finished) return;
+          const level = Math.min(1, r.rms() * 10);
+          fill.style.transform = `scaleX(${level.toFixed(3)})`;
+          meter.setAttribute('aria-valuenow', String(Math.round(level * 100)));
+          if (level > 0.15) heardMs += now - last;
+          last = now;
+          if (heardMs > 400 && startBtn.disabled) {
+            startBtn.disabled = false; meter.classList.add('ok');
+            status.textContent = 'We can hear you. You are ready to start.'; say('We can hear you. You are ready to start.');
+          }
+          raf = requestAnimationFrame(loop);
+        };
+        raf = requestAnimationFrame(loop);
+      }
+      function stop() { finished = true; cancelAnimationFrame(raf); if (r) { r.cancel(); r = null; } tts.cancel(); }
+      function finish(heard) {
+        stop(); stopCheck = null;
+        if (heard) { try { sessionStorage.setItem('gtb-mic-ok', '1'); } catch { /* private mode */ } }
+        clear(panel); resolve();
+      }
+      stopCheck = stop;
+    });
+  }
 
   function question() { return bundle.questions[qi]; }
 
@@ -335,6 +416,7 @@ export function runViva({ root, bundle, config, state, go }) {
 
   return function cleanup() {
     alive = false; askToken++;
+    if (stopCheck) stopCheck();
     document.removeEventListener('keydown', onKey);
     if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();
   };

@@ -6,6 +6,7 @@ import { LiveSTT, LANGS } from './stt-live.js';
 import * as tts from './tts.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, chip } from './ui.js';
 import { countUp } from './components.js';
+import { createInterviewer } from './interviewer.js';
 
 export const PITCH_PROMPT = 'Who is your project for, and how does it help them?';
 
@@ -33,8 +34,10 @@ export function analyzeText(text, durationSec) {
 export function runPitch({ root, config, state, go }) {
   let alive = true; let rec = null; let live = null; let liveText = '';
   let windowSec = 15; let cued = false;
+  let iv = null; // on-screen interviewer; null until its clips load (or when none are installed)
   const attempts = state.attempts || (state.attempts = []);
 
+  const ivSlot = h('div', { class: 'iv-slot' });
   const stage = h('div', { class: 'stage' });
   const attemptsBox = h('section', { class: 'sheet' });
   const compareBox = h('div', {});
@@ -43,6 +46,7 @@ export function runPitch({ root, config, state, go }) {
 
   mount(root, h('div', { class: 'pitch' },
     h('h1', { class: 'page-title' }, 'HR pitch'),
+    ivSlot,
     h('section', { class: 'q-card', 'aria-label': 'The question' },
       h('p', { class: 'q-kicker' }, icon('speaker'), 'You will be asked'),
       h('p', { class: 'question' }, PITCH_PROMPT),
@@ -50,6 +54,11 @@ export function runPitch({ root, config, state, go }) {
     stage, attemptsBox, compareBox));
   renderAttempts();
   home();
+  createInterviewer().then((x) => {
+    if (!x) return;
+    if (!alive) { x.destroy(); return; }
+    iv = x; ivSlot.append(x.el);
+  });
 
   // ---- screens ----
   function home() {
@@ -67,6 +76,7 @@ export function runPitch({ root, config, state, go }) {
   async function start() {
     if (!alive) return;
     cued = false; liveText = '';
+    if (iv) return startLive();
     mount(stage, h('section', { class: 'sheet stage-center' }, h('p', { class: 'muted' }, 'Listen to the question, then get ready.')));
     say(PITCH_PROMPT);
     await tts.speak(PITCH_PROMPT);
@@ -97,6 +107,69 @@ export function runPitch({ root, config, state, go }) {
       h('button', { class: 'btn rec big', type: 'button', onclick: () => rec && rec.stop('tap') }, icon('stop'), 'Stop')));
   }
 
+  /**
+   * Interview mode (when interviewer clips are installed): the whole screen becomes the interviewer, like a video
+   * call. She asks the question in her own recorded voice (computer voice only if there is no question clip),
+   * then listens and nods while the student answers. The only things on top are a small timer and a Stop button.
+   */
+  let liveUi = null;
+  async function startLive() {
+    const timer = h('div', { class: 'live-timer', 'aria-hidden': 'true' }, `0:00 / 0:${String(windowSec).padStart(2, '0')}`);
+    const note = h('p', { class: 'live-note' });
+    const stopBtn = h('button', { class: 'live-stop', type: 'button', 'aria-label': 'Stop recording', hidden: true, onclick: () => rec && rec.stop('tap') }, icon('stop'));
+    const overlay = h('div', { class: 'iv-live', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Interview' }, iv.el, timer, note, stopBtn);
+    const onKey = (e) => { if (e.code === 'Space' && rec && !stopBtn.hidden) { e.preventDefault(); rec.stop('tap'); } };
+    document.addEventListener('keydown', onKey);
+    liveUi = { overlay, timer, note, stopBtn, onKey };
+    document.body.append(overlay); document.body.classList.add('iv-live-on');
+    if (overlay.requestFullscreen) overlay.requestFullscreen().catch(() => { /* still a full-window overlay */ });
+
+    // Ask for the mic first (permission prompt), so the answer can start the moment the question ends.
+    rec = new Recorder({
+      canvas, maxSec: windowSec, vadStop: false, initialSilenceMs: 0, countdownFrom: 0,
+      onTick: (el) => onLiveTick(el),
+      onStop: (res) => onRecorded(res),
+    });
+    try { await rec.prepare(); } catch (e) { rec = null; exitLive(); mount(stage, micErrorPanel(e, start)); say('Microphone unavailable'); return; }
+    if (!alive) { rec.cancel(); return; }
+
+    say(PITCH_PROMPT);
+    const voiced = await iv.ask();
+    if (!voiced) { iv.set('speaking'); await tts.speak(PITCH_PROMPT); iv.set('listening'); }
+    if (!alive || !rec) return;
+    await new Promise((r) => setTimeout(r, 500));
+    if (!alive || !rec) return;
+    live = new LiveSTT((fin, interim) => { liveText = (fin + ' ' + interim).trim(); });
+    live.start(state.lang);
+    rec.begin(); tts.beep(988, 120); say('Your turn. Recording.');
+    note.textContent = 'Your turn';
+    setTimeout(() => { if (liveUi) liveUi.note.textContent = ''; }, 1500);
+    stopBtn.hidden = false; stopBtn.focus();
+    iv.listen(() => (rec ? rec.rms() : 0)); // nods while the student talks
+  }
+
+  /** Timer in interview mode; at limit-5 s a beep, a vibration and an amber timer, but no computer voice. */
+  function onLiveTick(elapsed) {
+    if (!liveUi) return;
+    const s = Math.min(windowSec, Math.floor(elapsed));
+    liveUi.timer.textContent = `0:${String(s).padStart(2, '0')} / 0:${String(windowSec).padStart(2, '0')}`;
+    if (!cued && elapsed >= windowSec - 5 && windowSec > 5) {
+      cued = true; tts.beep(740, 120);
+      if (navigator.vibrate) navigator.vibrate(80);
+      liveUi.timer.classList.add('warn');
+      say('5 seconds left');
+    }
+  }
+
+  function exitLive() {
+    if (!liveUi) return;
+    const { overlay, onKey } = liveUi; liveUi = null;
+    document.removeEventListener('keydown', onKey);
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    if (iv) { iv.set('listening'); ivSlot.append(iv.el); }
+    overlay.remove(); document.body.classList.remove('iv-live-on');
+  }
+
   /** Soft beep + "5 seconds" spoken cue at limit-5 (mic paused so the cue isn't treated as speech). */
   function onTick(elapsed, timer) {
     timer.firstChild.nodeValue = String(Math.min(windowSec, Math.floor(elapsed)));
@@ -110,6 +183,7 @@ export function runPitch({ root, config, state, go }) {
   async function onRecorded({ blob, durationSec }) {
     const spoken = live ? live.stop() : '';
     live = null; rec = null;
+    if (liveUi) { liveUi.stopBtn.hidden = true; await iv.smile(); exitLive(); }
     if (!alive) return;
     mount(stage, h('section', { class: 'sheet stage-center' }, h('p', { class: 'muted' }, 'Transcribing…')));
     const turnId = uuid();
@@ -170,7 +244,11 @@ export function runPitch({ root, config, state, go }) {
       h('ul', { class: 'gaps' }, gap('problem', 'Problem'), gap('action', 'Action'), gap('result', 'Result')),
       l.unsupportedClaims && l.unsupportedClaims.length ? [h('h3', {}, 'Claims without evidence'), list(l.unsupportedClaims)] : null,
       l.rewrite ? [h('h3', {}, 'A tighter version'), h('blockquote', { class: 'rewrite' }, l.rewrite),
-        h('button', { class: 'btn', type: 'button', onclick: () => tts.speak(l.rewrite) }, icon('speaker'), 'Read aloud')] : null);
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          if (iv) iv.set('speaking');
+          await tts.speak(l.rewrite);
+          if (iv) iv.set('listening');
+        } }, icon('speaker'), 'Read aloud')] : null);
   }
 
   // ---- attempts + side-by-side compare ----
@@ -198,5 +276,7 @@ export function runPitch({ root, config, state, go }) {
 
   return function cleanup() {
     alive = false; if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();
+    exitLive();
+    if (iv) iv.destroy();
   };
 }

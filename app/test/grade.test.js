@@ -39,11 +39,10 @@ test('out-of-range or unknown-file citation -> claim unsure -> overall unsure', 
   }
 });
 
-test('invalid JSON retried once then unsure', async () => {
+test('invalid JSON retried once, then throws llm_invalid (never a stored "unsure" grade)', async () => {
   const llm = fakeLlm(() => 'not json at all');
-  const r = await gradeAnswer({ llm, bundle, question, transcript: 'some answer here' });
+  await assert.rejects(gradeAnswer({ llm, bundle, question, transcript: 'some answer here' }), (e) => e.code === 'llm_invalid');
   assert.strictEqual(llm.calls, 2);
-  assert.strictEqual(r.verdict, 'unsure');
 });
 
 test('I-dont-know phrases and empty answers skip the LLM', async () => {

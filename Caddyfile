@@ -1,8 +1,18 @@
-# Internal CA certificate: phones must trust Caddy's root CA to use the mic over LAN.
-:443 {
+# HTTPS for phones on the LAN (the mic only works on https:// or localhost):
+#   GTB_HOST=<this machine's LAN IP> docker compose --profile https up
+# GTB_HOST must be the address phones open, so the certificate matches it. default_sni covers browsers
+# that send no SNI when the address is an IP. Phones must trust Caddy's local CA once:
+#   docker compose cp https:/data/caddy/pki/authorities/local/root.crt ./gtb-root.crt
+# then install gtb-root.crt on the phone as a CA certificate.
+{
+	default_sni {$GTB_HOST:localhost}
+}
+
+https://{$GTB_HOST:localhost} {
 	tls internal
 	request_body {
-		max_size 12MB
+		# 12 MiB = 12,582,912 bytes, the same limit as the app (config.js maxUploadBytes). "12MB" would be 12,000,000.
+		max_size 12MiB
 	}
 	reverse_proxy app:3000
 }

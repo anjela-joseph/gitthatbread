@@ -85,6 +85,21 @@
 .row-date { font-size: var(--t-14); color: var(--text-3); }
 .empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-6) 0; }
 
+.progress-sec { display: flex; flex-direction: column; gap: var(--sp-3); padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.progress-sec h2 { font-size: var(--t-18); }
+.progress-sec h3 { font-size: var(--t-15); margin-top: var(--sp-2); }
+.skills { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.skills li { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.skill-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); font-size: var(--t-15); }
+.skill-name { font-weight: 500; }
+.skill-count { color: var(--text-3); font-size: var(--t-14); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.skill-bar { height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.skill-bar span { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
+.missed { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.missed li { display: flex; justify-content: space-between; gap: var(--sp-3); margin: 0; padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); }
+.missed-count { color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (min-width: 600px) { .progress-sec { padding: var(--sp-5); } }
+
 .facts { display: flex; flex-direction: column; gap: var(--sp-4); padding: 0; list-style: none; }
 .facts li { position: relative; margin: 0; padding-left: var(--sp-6); font-size: var(--t-16); line-height: 1.6; color: var(--text-2); }
 .facts li::before { content: ""; position: absolute; left: 6px; top: .6em; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
@@ -119,6 +134,13 @@
 .result h3, .compare h3 { font-size: var(--t-16); }
 .feedback { font-size: var(--t-16); line-height: 1.6; color: var(--text); }
 
+/* mic check before the first question */
+.mic-check .meter { height: 12px; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); overflow: hidden; }
+.meter-fill { display: block; height: 100%; background: var(--text-3); transform-origin: left center; transform: scaleX(0); transition: transform .08s linear, background-color .2s; }
+.meter.ok .meter-fill { background: var(--ok); }
+.check-status { color: var(--text-2); }
+.mic-check .linkbtn { align-self: center; }
+
 /* ---- mic dock ---- */
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
@@ -139,18 +161,24 @@
 .mic {
   display: grid; place-items: center; width: 76px; height: 76px; padding: 0; flex: none;
   border: 0; border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent;
-  background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 10%, transparent);
-  transition: background-color .2s, box-shadow .2s, transform .1s;
+  position: relative; background: var(--primary); color: var(--on-primary);
+  transition: background-color .2s, transform .1s;
+}
+.mic::before { /* ring around the button; scaled and faded, never repainted */
+  content: ""; position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+  border: 6px solid color-mix(in srgb, var(--primary) 10%, transparent);
 }
 .mic:hover { background: var(--primary-hover); }
 .mic:active { transform: scale(.97); }
 .mic .icon { grid-area: 1 / 1; width: 30px; height: 30px; }
 .mic .i-stop { display: none; }
-.mic[data-phase=speaking] { animation: breathe 2.2s ease-in-out infinite; }
-.mic[data-phase=recording] { background: var(--rec); color: var(--on-rec); box-shadow: 0 0 0 6px color-mix(in srgb, var(--rec) 18%, transparent); animation: rec-pulse 1.4s ease-out infinite; }
+.mic[data-phase=speaking]::before { animation: ring-breathe 2.2s ease-in-out infinite; }
+.mic[data-phase=recording] { background: var(--rec); color: var(--on-rec); }
+.mic[data-phase=recording]::before { border-color: color-mix(in srgb, var(--rec) 35%, transparent); animation: ring-pulse 1.4s ease-out infinite; }
 .mic[data-phase=recording] .i-mic { display: none; }
 .mic[data-phase=recording] .i-stop { display: block; }
-.mic[data-phase=busy], .mic:disabled { background: var(--sunken); color: var(--text-3); box-shadow: none; cursor: progress; }
+.mic[data-phase=busy], .mic:disabled { background: var(--sunken); color: var(--text-3); cursor: progress; }
+.mic[data-phase=busy]::before, .mic:disabled::before { border-color: transparent; }
 .mic[data-phase=busy] .icon { visibility: hidden; }
 .mic[data-phase=busy]::after { content: ""; grid-area: 1 / 1; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--text); animation: spin .9s linear infinite; }
 .miclabel { font-weight: 600; font-size: var(--t-15); }
@@ -164,8 +192,8 @@
 }
 .quick-btn:hover { background: var(--sunken); color: var(--text); border-color: var(--line-strong); }
 .quick-btn .icon { width: 20px; height: 20px; }
-@keyframes breathe { 50% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--primary) 8%, transparent); } }
-@keyframes rec-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--rec) 45%, transparent); } 100% { box-shadow: 0 0 0 20px color-mix(in srgb, var(--rec) 0%, transparent); } }
+@keyframes ring-breathe { 50% { transform: scale(1.12); } }
+@keyframes ring-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---- pitch ---- */
@@ -173,6 +201,36 @@
 .pitch .q-card .question { font-size: var(--t-21); line-height: 1.35; }
 @media (min-width: 600px) { .pitch .q-card .question { font-size: var(--t-24); } }
 .pitch .q-card { gap: var(--sp-2); }
+/* On-screen interviewer: vertical (9:16) phone footage, clips cross-faded so switching never flashes black.
+   On the HR Pitch page it is a small preview; during the pitch it fills the whole screen (.iv-live). */
+.iv-slot:empty { display: none; }
+.interviewer { position: relative; height: min(36vh, 22rem); aspect-ratio: 9 / 16; max-width: 100%; margin: 0 auto;
+  border-radius: var(--r-card); overflow: hidden; background: #000; box-shadow: var(--shadow); }
+.interviewer .iv-still, .interviewer .iv-clip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.interviewer .iv-clip { opacity: 0; transition: opacity .3s ease-out; }
+.interviewer .iv-clip.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .interviewer .iv-clip { transition: none; } }
+
+/* Interview mode: the interviewer is the whole screen, like a video call. Only a timer and Stop sit on top. */
+body.iv-live-on { overflow: hidden; }
+.iv-live { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; }
+.iv-live .interviewer { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; aspect-ratio: auto;
+  margin: 0; border-radius: 0; box-shadow: none; }
+/* Landscape screens (laptops): show the whole vertical video, centred, instead of cropping the face. */
+@media (orientation: landscape) { .iv-live .interviewer .iv-still, .iv-live .interviewer .iv-clip { object-fit: contain; } }
+.live-timer { position: absolute; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
+  padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: #fff;
+  font: 500 var(--t-15)/1.2 var(--f-sans); font-variant-numeric: tabular-nums; }
+.live-timer.warn { background: rgba(199, 119, 0, .9); }
+.live-note { position: absolute; left: 0; right: 0; bottom: calc(124px + env(safe-area-inset-bottom)); margin: 0; text-align: center;
+  font-size: var(--t-21); font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
+.live-note:empty { display: none; }
+.live-stop { position: absolute; left: 50%; bottom: max(32px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: 76px; height: 76px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: var(--rec); color: var(--on-rec); box-shadow: 0 4px 20px rgba(0, 0, 0, .4); }
+.live-stop[hidden] { display: none; }
+.live-stop svg { width: 30px; height: 30px; }
+.live-stop:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 .stage { display: flex; flex-direction: column; gap: var(--sp-4); }
 .stage:empty { display: none; }
 .stage-center { align-items: center; text-align: center; padding-top: var(--sp-7); padding-bottom: var(--sp-7); }

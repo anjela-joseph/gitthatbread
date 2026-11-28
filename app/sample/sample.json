@@ -167,7 +167,7 @@
     },
     {
       "id": "q2",
-      "kind": "code",
+      "kind": "design",
       "file": "db/schema.sql",
       "startLine": 16,
       "endLine": 18,
@@ -273,7 +273,7 @@
     },
     {
       "id": "q3",
-      "kind": "code",
+      "kind": "failure",
       "file": "routes/registrations.js",
       "startLine": 14,
       "endLine": 25,
@@ -412,7 +412,7 @@
     },
     {
       "id": "q4",
-      "kind": "code",
+      "kind": "flow",
       "file": "routes/events.js",
       "startLine": 7,
       "endLine": 20,
@@ -506,7 +506,7 @@
     },
     {
       "id": "q5",
-      "kind": "code",
+      "kind": "structure",
       "file": "middleware/validate.js",
       "startLine": 8,
       "endLine": 18,

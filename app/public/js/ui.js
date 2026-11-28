@@ -68,13 +68,15 @@ export function confirmPanel({ transcript, blob, attention, note, onRerecord, on
 export async function captureTranscript({ turnId, blob, kind, lang, liveText, config, repoKey }) {
   try { await idb.saveRecording(turnId, blob, { kind }); } catch { /* storage blocked: continue */ }
   let note = null;
-  // Code Viva goes to Wispr Flow when the server has it: Wispr needs 16 kHz WAV, so convert first.
-  // The original recording stays in IndexedDB for playback. HR Pitch always uses the server's Whisper.
+  // Code Viva goes to Wispr or Sarvam when the server has one: they take 16 kHz WAV (Sarvam is split into 30 s
+  // pieces on the server), so convert first. The original recording stays in IndexedDB for playback.
+  // HR Pitch always uses the server's Whisper.
+  const vivaWav = kind === 'viva' && config && (config.wispr || config.sarvam);
   let upload = blob;
-  if (kind === 'viva' && config && config.wispr) {
+  if (vivaWav) {
     try { upload = await toWav16k(blob); } catch { /* conversion failed: send the original, server uses Whisper */ }
   }
-  const serverCanTranscribe = config && (config.stt || (upload !== blob && config.wispr));
+  const serverCanTranscribe = config && (config.stt || (upload !== blob && vivaWav));
   if (serverCanTranscribe) {
     await idb.savePending({ turnId, kind, stage: 'transcribe', lang, repoKey });
     try {

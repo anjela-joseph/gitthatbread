@@ -143,7 +143,11 @@ async function gradeAnswer({ llm, bundle, question, transcript, isFollowUp = fal
       return out;
     }
   }
-  return unsureFallback(question);
+  // Unusable output twice. Throw instead of returning an "unsure" grade: a fallback would be stored under the
+  // turnId (so never retried) and counted in progress as if the student had answered badly.
+  const e = new Error('The AI grader returned unusable output twice.');
+  e.code = 'llm_invalid';
+  throw e;
 }
 
 module.exports = { gradeAnswer, isIDontKnow, validateGradeShape, sanitizeGrade, buildUserPrompt, noAnswerResult, idkResult, unsureFallback, validCitation, VERDICTS };

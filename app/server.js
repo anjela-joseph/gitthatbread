@@ -14,7 +14,7 @@ const { requestLogger, logError } = require('./src/log');
 const { rateLimiter, createAvailability, meterLlm, addUsage, getUsage } = require('./src/limits');
 const { createGithub, GhError } = require('./src/github');
 const { analyzeRepo, buildSampleBundle } = require('./src/analyze');
-const { createStt, createWispr } = require('./src/providers/stt');
+const { createStt, createWispr, createSarvam } = require('./src/providers/stt');
 const { createLlm } = require('./src/providers/llm');
 const { gradeKeyword } = require('./src/keywordGrade');
 const { gradeAnswer, isIDontKnow, noAnswerResult, idkResult } = require('./src/grade');
@@ -37,6 +37,28 @@ const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch
 
 const VERDICT_FILE_STATUS = { correct: 'explained', partial: 'partial', incorrect: 'couldnt_explain', no_answer: 'couldnt_explain', unsure: 'unsure' };
 
+function hostOf(url) {
+  try { return new URL(url).hostname || null; } catch { return null; }
+}
+
+/**
+ * Outside services that receive the user's data, for the privacy screen. Built from configured providers
+ * (enabled = key and required settings present), not from today's caps, so the list does not change when a
+ * daily limit is hit. Hostnames only: never keys, userinfo, paths or query strings.
+ */
+function listProcessors({ config, llm, stt, wispr, sarvam }) {
+  const out = [];
+  const add = (name, host, receives) => { if (host) out.push({ name, host, receives }); };
+  if (wispr && wispr.enabled) add('Wispr Flow', hostOf(config.wisprBaseUrl), 'answer audio');
+  if (sarvam && sarvam.enabled) add('Sarvam AI', hostOf(config.sarvamBaseUrl), 'answer audio');
+  if (stt && stt.enabled) add('Speech-to-text', hostOf(config.sttBaseUrl), 'answer audio');
+  if (llm && llm.enabled) {
+    add('AI grading', config.llmProvider === 'anthropic' ? 'api.anthropic.com' : hostOf(config.llmBaseUrl), 'transcripts and the analyzed repository code');
+  }
+  if (config.smtpUrl) add('Email', hostOf(config.smtpUrl), 'your email address, for login links');
+  return out;
+}
+
 function createApp(opts = {}) {
   const config = opts.config || loadConfig();
   const db = opts.db || openDb(config.dbPath);
@@ -45,9 +67,11 @@ function createApp(opts = {}) {
   const llm = meterLlm(db, llmRaw);
   const stt = opts.stt || createStt(config);
   const wispr = opts.wispr || createWispr(config);
+  const sarvam = opts.sarvam || createSarvam(config);
   const github = opts.github || createGithub({ token: config.githubToken });
   const mailer = opts.mailer !== undefined ? opts.mailer : createMailer(config);
-  const avail = createAvailability({ db, config, llm, stt, wispr });
+  const avail = createAvailability({ db, config, llm, stt, wispr, sarvam });
+  const processors = listProcessors({ config, llm: llmRaw, stt, wispr, sarvam });
   const sample = buildSampleBundle(opts.sampleDir);
   const auth = createAuth({ db, config, secret, mailer });
 
@@ -63,7 +87,7 @@ function createApp(opts = {}) {
   app.get('/healthz', (req, res) => {
     let dbOk = false;
     try { db.prepare('SELECT 1').get(); dbOk = true; } catch { /* reported below */ }
-    res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk, providers: { stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr() } });
+    res.status(dbOk ? 200 : 503).json({ ok: dbOk, db: dbOk, providers: { stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr(), sarvam: avail.sarvam() } });
   });
 
   const jsonParser = express.json({ limit: '256kb' });
@@ -119,6 +143,8 @@ function createApp(opts = {}) {
   }
   function llmFailure(e) {
     if (e instanceof AppError) return e;
+    // Unusable output twice: a 503 that is never stored under the turnId, so the next try grades for real.
+    if (e && e.code === 'llm_invalid') return new AppError(503, 'llm_invalid', 'The AI grader returned an unusable answer. Please try again.');
     if (e && (e.status === 429 || e.status === 413)) {
       return new AppError(503, 'llm_rate_limited', 'The AI grader hit its usage limit. Wait a minute and try again.');
     }
@@ -127,7 +153,7 @@ function createApp(opts = {}) {
 
   // ---------- public config / sample ----------
   app.get('/api/config', (req, res) => {
-    res.json({ stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr(), login: auth.available(), limits: { maxAnswerSec: config.maxAnswerSec, maxUploadBytes: config.maxUploadBytes } });
+    res.json({ stt: avail.stt(), llm: avail.llm(), wispr: avail.wispr(), sarvam: avail.sarvam(), login: auth.available(), limits: { maxAnswerSec: config.maxAnswerSec, maxUploadBytes: config.maxUploadBytes }, processors });
   });
 
   app.get('/api/sample', (req, res) => {
@@ -160,27 +186,26 @@ function createApp(opts = {}) {
     if (!Buffer.isBuffer(body)) throw new AppError(415, 'unsupported_media', 'Send raw audio with Content-Type audio/webm, audio/ogg or audio/mp4.');
     if (body.length === 0) throw new AppError(400, 'empty_audio', 'The recording was empty.');
     const mime = String(req.headers['content-type'] || 'audio/webm');
-    // Code Viva answers arrive as 16 kHz WAV when Wispr is on; HR Pitch (and anything not WAV) goes to the STT_* provider.
+    // Code Viva: WAV answers try Wispr, then Sarvam (whichever have keys), then Whisper with the project's terms as a hint.
+    // HR Pitch always uses Whisper with no hint: its filler-word count needs the raw words.
     const kind = req.get('x-turn-kind') === 'viva' ? 'viva' : 'pitch';
-    const useWispr = kind === 'viva' && /^audio\/(wav|x-wav|wave)$/i.test(mime.split(';')[0].trim()) && avail.wispr();
-    if (!useWispr && !avail.stt()) return res.json({ available: false });
+    const isWav = /^audio\/(wav|x-wav|wave)$/i.test(mime.split(';')[0].trim());
+    const vivaEngines = kind === 'viva' && isWav ? [['wispr', wispr, avail.wispr], ['sarvam', sarvam, avail.sarvam]].filter(([, , ok]) => ok()) : [];
+    if (!vivaEngines.length && !avail.stt()) return res.json({ available: false });
     const langHint = String(req.get('x-lang-hint') || '').slice(0, 10);
+    const terms = kind === 'viva' ? projectTerms(String(req.get('x-repo-key') || '').slice(0, 300)) : [];
     const result = await once('stt:' + turnId, async () => {
-      let r; let engine = useWispr ? 'wispr' : 'whisper';
-      try {
-        if (useWispr) {
-          try {
-            r = await wispr.transcribe({ buffer: body, langHint, dictionary: projectTerms(String(req.get('x-repo-key') || '').slice(0, 300)) });
-          } catch (e) {
-            if (!avail.stt()) throw e;
-            engine = 'whisper'; // Wispr down: the same WAV works for Whisper
-            r = await stt.transcribe({ buffer: body, mime, langHint });
-          }
-        } else {
-          r = await stt.transcribe({ buffer: body, mime, langHint });
+      let r = null; let engine = 'whisper';
+      for (const [name, provider] of vivaEngines) {
+        try { r = await provider.transcribe({ buffer: body, mime, langHint, dictionary: terms }); engine = name; break; } catch { /* next one */ }
+      }
+      if (!r) {
+        if (!avail.stt()) throw new AppError(503, 'stt_unavailable', 'The speech service did not respond. Please retry.');
+        try {
+          r = await stt.transcribe({ buffer: body, mime, langHint, prompt: terms.join(', ') });
+        } catch {
+          throw new AppError(503, 'stt_unavailable', 'The speech service did not respond. Please retry.');
         }
-      } catch {
-        throw new AppError(503, 'stt_unavailable', 'The speech service did not respond. Please retry.');
       }
       addUsage(db, 'stt_seconds', Math.max(1, Math.ceil(r.durationSec || 1)));
       const out = { transcript: r.transcript, confidence: r.confidence, language: r.language, engine };
@@ -206,6 +231,42 @@ function createApp(opts = {}) {
     db.prepare('INSERT INTO sessions (id, owner_id, mode, repo_key, created_at) VALUES (?, ?, ?, ?, ?)').run(id, req.ownerId, mode, key, Date.now());
     res.status(201).json({ sessionId: id });
   }));
+
+  // ---------- progress across sessions ----------
+  // Each question kind is a skill an interviewer probes; follow-ups are skipped so a question counts once.
+  const SKILLS = {
+    walkthrough: 'Explaining the whole project', design: 'Defending design choices', flow: 'Tracing how data flows',
+    structure: 'Explaining how the code is organised', failure: 'Handling failures and edge cases', tradeoff: 'Trade-offs and scaling',
+  };
+  app.get('/api/progress', (req, res) => {
+    const rows = db.prepare("SELECT repo_key, report_json FROM sessions WHERE owner_id = ? AND mode = 'viva' AND report_json IS NOT NULL ORDER BY created_at DESC LIMIT 50").all(req.ownerId);
+    const skills = new Map(); const concepts = new Map(); const bundles = new Map(); let sessions = 0;
+    for (const r of rows) {
+      let rep; try { rep = JSON.parse(r.report_json); } catch { continue; }
+      const turns = (rep.turns || []).filter((t) => t.kind !== 'followup' && t.result && t.result.verdict);
+      if (!turns.length) continue;
+      sessions++;
+      if (!bundles.has(r.repo_key)) bundles.set(r.repo_key, getBundle(r.repo_key));
+      const bundle = bundles.get(r.repo_key);
+      for (const t of turns) {
+        const q = bundle && bundle.questions.find((x) => x.id === t.questionId);
+        if (q && SKILLS[q.kind]) {
+          const sk = skills.get(q.kind) || { kind: q.kind, label: SKILLS[q.kind], answered: 0, strong: 0 };
+          sk.answered++; if (t.result.verdict === 'correct') sk.strong++;
+          skills.set(q.kind, sk);
+        }
+        if (t.result.verdict !== 'correct') {
+          for (const c of t.result.revisionConcepts || []) if (typeof c === 'string' && c.trim()) concepts.set(c.trim(), (concepts.get(c.trim()) || 0) + 1);
+        }
+      }
+    }
+    const order = Object.keys(SKILLS);
+    res.json({
+      sessions,
+      skills: [...skills.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)),
+      concepts: [...concepts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 6),
+    });
+  });
 
   app.get('/api/sessions', (req, res) => {
     const rows = db.prepare('SELECT id, mode, repo_key, created_at, report_json FROM sessions WHERE owner_id = ? ORDER BY created_at DESC LIMIT 100').all(req.ownerId);

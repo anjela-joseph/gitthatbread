@@ -10,11 +10,11 @@ test('keyless: config, healthz, grade and pitch report unavailable', async () =>
   try {
     const c = s.client();
     const cfg = await c('GET', '/api/config');
-    assert.deepStrictEqual(cfg.data, { stt: false, llm: false, wispr: false, login: false, limits: { maxAnswerSec: 90, maxUploadBytes: 12582912 } });
+    assert.deepStrictEqual(cfg.data, { stt: false, llm: false, wispr: false, sarvam: false, login: false, limits: { maxAnswerSec: 90, maxUploadBytes: 12582912 }, processors: [] });
     assert.deepStrictEqual((await c('POST', '/api/turns/x/grade', { json: {} })).data, { available: false });
     assert.strictEqual((await c('POST', '/api/pitch/x/grade', { json: { transcript: 'um hello like', durationSec: 5 } })).data.available, false);
     const h = await c('GET', '/healthz');
-    assert.deepStrictEqual(h.data, { ok: true, db: true, providers: { stt: false, llm: false, wispr: false } });
+    assert.deepStrictEqual(h.data, { ok: true, db: true, providers: { stt: false, llm: false, wispr: false, sarvam: false } });
     assert.deepStrictEqual((await c('POST', '/api/auth/request', { json: { email: 'a@b.co' } })).data, { available: false });
     const sample = await c('GET', '/api/sample');
     assert.strictEqual(sample.data.questions.length, 6);
@@ -36,6 +36,44 @@ test('upload limit: ~2 MB accepted, 13 MB -> 413 JSON', async () => {
     assert.strictEqual(big.data.error.code, 'too_large');
     const bigJson = await c('POST', '/api/sessions', { body: JSON.stringify({ x: 'a'.repeat(300 * 1024) }), headers: { 'content-type': 'application/json' } });
     assert.strictEqual(bigJson.status, 413);
+  } finally { await s.close(); }
+});
+
+test('processors: configured services listed by hostname, even when a daily cap is hit; no secrets', async () => {
+  const s = await startServer({ env: {
+    SARVAM_API_KEY: 'sk-sarvam-secret', STT_API_KEY: 'sk-stt-secret', SMTP_URL: 'smtp://user:secret@mail.example.com',
+    ANTHROPIC_API_KEY: 'sk-ant-secret', LLM_PROVIDER: 'none', DAILY_STT_SECONDS_CAP: '0',
+  } });
+  try {
+    const cfg = (await s.client()('GET', '/api/config')).data;
+    assert.strictEqual(cfg.sarvam, false, 'cap of 0 makes Sarvam unavailable today');
+    assert.deepStrictEqual(cfg.processors.map((p) => [p.name, p.host]), [
+      ['Sarvam AI', 'api.sarvam.ai'], ['Speech-to-text', 'api.openai.com'], ['Email', 'mail.example.com'],
+    ]);
+    assert.ok(cfg.processors.every((p) => typeof p.receives === 'string' && p.receives));
+    assert.ok(!cfg.processors.some((p) => p.name === 'AI grading'), 'LLM_PROVIDER=none lists no AI grading');
+    assert.doesNotMatch(JSON.stringify(cfg), /secret|sk-/);
+  } finally { await s.close(); }
+});
+
+test('grade: unusable LLM output twice is a 503 llm_invalid that is not stored, so the next try grades', async () => {
+  let good = false;
+  const llm = fakeLlm(() => (good ? GOOD_GRADE : 'not json at all'));
+  const s = await startServer({ llm });
+  try {
+    const c = s.client();
+    const { data: { sessionId } } = await c('POST', '/api/sessions', { json: { mode: 'viva', repoKey: SAMPLE_KEY } });
+    const body = { sessionId, repoKey: SAMPLE_KEY, questionId: 'q3', transcript: 'I used a transaction so count and insert are atomic.', confirmed: true };
+    const bad = await c('POST', '/api/turns/t-bad/grade', { json: body });
+    assert.strictEqual(bad.status, 503);
+    assert.strictEqual(bad.data.error.code, 'llm_invalid');
+    assert.strictEqual(llm.calls, 2, 'one in-server retry');
+    good = true;
+    const ok = await c('POST', '/api/turns/t-bad/grade', { json: body });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.data.verdict, 'correct', 'same turnId is graded for real, not served a cached unsure');
+    const rep = await c('POST', `/api/sessions/${sessionId}/finish`);
+    assert.ok(!rep.data.turns.some((t) => t.result.verdict === 'unsure'), 'no fallback verdict in the report');
   } finally { await s.close(); }
 });
 
@@ -115,5 +153,30 @@ test('forged owner cookie is replaced', async () => {
   try {
     const res = await fetch(s.base + '/api/sessions', { headers: { cookie: 'gtb_owner=g_00000000000000000000000000000000.forged' } });
     assert.ok(res.headers.get('set-cookie'));
+  } finally { await s.close(); }
+});
+
+test('progress: skills and most-missed concepts across finished vivas, owner only', async () => {
+  const partial = JSON.stringify({ ...JSON.parse(GOOD_GRADE), verdict: 'partial', revisionConcepts: ['Transactions', 'Race conditions'] });
+  const llm = fakeLlm((args) => (/Walk me through your project/.test(args.user) ? GOOD_GRADE : partial));
+  const s = await startServer({ llm });
+  try {
+    const c = s.client();
+    const repoKey = (await c('GET', '/api/sample')).data.repoKey;
+    const finishOne = async (n) => {
+      const sid = (await c('POST', '/api/sessions', { json: { mode: 'viva', repoKey } })).data.sessionId;
+      for (const qid of ['q1', 'q3']) {
+        await c('POST', `/api/turns/pr${n}${qid}/grade`, { json: { sessionId: sid, repoKey, questionId: qid, transcript: 'It uses a transaction around the count and insert.', confirmed: true } });
+      }
+      await c('POST', `/api/sessions/${sid}/finish`, { json: {} });
+    };
+    await finishOne(1); await finishOne(2);
+    const p = (await c('GET', '/api/progress')).data;
+    assert.strictEqual(p.sessions, 2);
+    assert.deepStrictEqual(p.skills.map((x) => [x.kind, x.answered, x.strong]), [['walkthrough', 2, 2], ['failure', 2, 0]]);
+    assert.strictEqual(p.skills[1].label, 'Handling failures and edge cases');
+    assert.deepStrictEqual(p.concepts.slice(0, 2), [{ name: 'Race conditions', count: 2 }, { name: 'Transactions', count: 2 }]);
+    const stranger = s.client(); // new cookie = different owner
+    assert.deepStrictEqual((await stranger('GET', '/api/progress')).data, { sessions: 0, skills: [], concepts: [] });
   } finally { await s.close(); }
 });

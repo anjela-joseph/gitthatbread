@@ -22,6 +22,9 @@ services:
     restart: unless-stopped
     ports:
       - "443:443"
+    environment:
+      # The address phones open (this machine's LAN IP or hostname); the certificate is issued for it.
+      - GTB_HOST=${GTB_HOST:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
