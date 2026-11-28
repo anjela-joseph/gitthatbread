@@ -5,6 +5,7 @@ import { Recorder } from './recorder.js';
 import { LiveSTT, LANGS } from './stt-live.js';
 import * as tts from './tts.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, chip } from './ui.js';
+import { countUp } from './components.js';
 
 export const PITCH_PROMPT = 'Who is your project for, and how does it help them?';
 
@@ -41,8 +42,11 @@ export function runPitch({ root, config, state, go }) {
   const picks = new Set();
 
   mount(root, h('div', { class: 'pitch' },
-    h('h1', { class: 'question' }, h('span', { class: 'sr-only' }, 'HR pitch practice. The question: '), `\u201C${PITCH_PROMPT}\u201D`),
-    h('p', { class: 'lead' }, 'Keep it short and plain: who it helps, what you built, what changed for them. Skip the jargon.'),
+    h('h1', { class: 'page-title' }, 'HR pitch'),
+    h('section', { class: 'q-card', 'aria-label': 'The question' },
+      h('p', { class: 'q-kicker' }, icon('speaker'), 'You will be asked'),
+      h('p', { class: 'question' }, PITCH_PROMPT),
+      h('p', { class: 'muted' }, 'Keep it short and plain: who it helps, what you built, and what changed for them.')),
     stage, attemptsBox, compareBox));
   renderAttempts();
   home();
@@ -143,8 +147,8 @@ export function runPitch({ root, config, state, go }) {
       h('h2', {}, `Attempt ${a.n}`),
       h('p', { class: 'muted' }, 'Measured from your transcript. This is not a score.'),
       h('dl', { class: 'stats' },
-        stat('Duration', [h('span', { class: 'num' }, a.durationSec.toFixed(1)), `s of ${a.windowSec}`]),
-        stat('Pace', m.words ? [h('span', { class: 'num' }, m.wpm), 'words/min'] : 'n/a'),
+        stat('Duration', [countUp(h('span', { class: 'num' }), a.durationSec, { decimals: 1 }), `s of ${a.windowSec}`]),
+        stat('Pace', m.words ? [countUp(h('span', { class: 'num' }), m.wpm), 'words/min'] : 'n/a'),
         stat('Fillers', m.fillers.length ? m.fillers.map((f) => `${f.word} \u00D7${f.count}`).join(', ') : 'None found'),
         stat('Jargon', m.jargon.length ? m.jargon.join(', ') : 'None found')),
       l ? llmBlock(l) : (config.llm ? h('p', { class: 'muted' }, 'Getting AI feedback…') : h('p', { class: 'muted' }, 'AI feedback is off, so you get the measured stats only. Compare attempts below to see whether you improved.')),
@@ -158,7 +162,7 @@ export function runPitch({ root, config, state, go }) {
     const gap = (k, t) => h('li', {}, t, chip(l.gaps && l.gaps[k] ? 'explained' : 'couldnt_explain', l.gaps && l.gaps[k] ? 'Covered' : 'Missing'));
     const list = (xs) => h('ul', {}, (xs || []).map((x) => h('li', {}, x)));
     return h('div', { class: 'llm' },
-      h('p', { class: 'score' }, h('strong', {}, String(l.score)), '/ 100'),
+      h('p', { class: 'score' }, countUp(h('strong', {}), l.score, { duration: 1100 }), h('span', {}, 'out of 100')),
       h('div', { class: 'subscores' },
         h('div', {}, h('h3', {}, 'Clarity', h('span', {}, l.clarity ? l.clarity.score : '?')), list(l.clarity && l.clarity.reasons)),
         h('div', {}, h('h3', {}, 'Delivery', h('span', {}, l.delivery ? l.delivery.score : '?')), list(l.delivery && l.delivery.reasons))),

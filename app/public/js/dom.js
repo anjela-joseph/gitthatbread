@@ -27,6 +27,11 @@ const ICONS = {
   stop: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2.5, fill: 'currentColor', stroke: 'none' }]],
   play: [['path', { d: 'M8 5.2v13.6L18.5 12z', fill: 'currentColor', stroke: 'none' }]],
   speaker: [['path', { d: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M15.5 9a4.5 4.5 0 0 1 0 6' }], ['path', { d: 'M18 6.5a8 8 0 0 1 0 11' }]],
+  repeat: [['path', { d: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3' }], ['path', { d: 'M4.5 4.5v3.8h3.8' }]],
+  slower: [['path', { d: 'M4.5 16.5a7.5 7.5 0 1 1 15 0' }], ['path', { d: 'M12 16.5 8.6 12.4' }]],
+  skip: [['path', { d: 'M6 5.5 15 12l-9 6.5z', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M18 5.5v13' }]],
+  help: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.8-2.4 2.1-2.4 3.6' }], ['path', { d: 'M12 17.3h.01' }]],
+  github: [['path', { d: 'M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21' }]],
 };
 
 /** icon('mic', 'icon i-mic') -> decorative <svg> (aria-hidden). */

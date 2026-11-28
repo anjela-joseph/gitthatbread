@@ -4,7 +4,7 @@ import { api } from './api.js';
 import * as idb from './idb.js';
 import * as tts from './tts.js';
 import { runViva } from './viva.js';
-import { runPitch, PITCH_PROMPT } from './pitch.js';
+import { runPitch } from './pitch.js';
 import { renderReport, renderExample } from './report.js';
 import { resumePending, micErrorPanel, claimItem } from './ui.js';
 
@@ -52,14 +52,22 @@ async function route() {
 // ---- home ----
 const OPENERS = {
   viva: {
-    q: 'Walk me through your project.',
-    sr: 'Code viva. The first question: ',
-    lead: 'Most technical rounds open with this. Answer out loud, then see which lines of your code back up what you said.',
+    title: 'Practise explaining your project out loud.',
+    lead: 'An interviewer asks six questions about how your project works and why you built it that way. You answer by voice, and each point you make is checked against your code.',
+    steps: [
+      ['Pick a project', 'Start with the sample, or paste a link to your own public GitHub repo.'],
+      ['Answer out loud', 'Questions on your design choices, how data flows, and what happens when things fail.'],
+      ['See the evidence', 'Each point is marked supported or not, with the matching code highlighted.'],
+    ],
   },
   pitch: {
-    q: PITCH_PROMPT,
-    sr: 'HR pitch. The question: ',
-    lead: 'The HR round asks the same thing without the code. Practise a 15 or 30 second answer and check your pace, filler words and jargon.',
+    title: 'Practise your project pitch for the HR round.',
+    lead: 'Explain who your project is for and how it helps them, in 15 or 30 seconds. You see your pace, filler words and jargon. With AI grading on, you also get a score and a tighter version to read aloud.',
+    steps: [
+      ['Choose a length', 'Pick 15 or 30 seconds and the language you will speak.'],
+      ['Hear the question, then speak', 'A 3, 2, 1 countdown starts the timer. A soft beep warns you 5 seconds before the end.'],
+      ['Compare attempts', 'Try again and put any two attempts side by side.'],
+    ],
   },
 };
 
@@ -72,7 +80,7 @@ function home() {
     ['viva', 'pitch'].map((m) => h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), type: 'button', 'aria-pressed': mode === m ? 'true' : 'false',
       onclick: () => { if (state.mode !== m) { state.mode = m; home(); } } }, m === 'viva' ? 'Code Viva' : 'HR Pitch')));
 
-  const sampleBtn = h('button', { class: 'btn primary big loaf', type: 'button', onclick: async (e) => {
+  const sampleBtn = h('button', { class: 'btn primary big', type: 'button', onclick: async (e) => {
     const btn = e.currentTarget; btn.disabled = true; mount(err);
     try { await loadSample(); go('#/viva'); } catch (x) { btn.disabled = false; mount(err, h('p', { class: 'err' }, errorText(x))); }
   } }, icon('mic'), 'Try sample project');
@@ -98,29 +106,32 @@ function home() {
   const status = h('ul', { class: 'status', 'aria-label': 'What is switched on' },
     h('li', { class: config.llm ? 'on' : 'off' }, config.llm ? 'AI grading is on.'
       : 'AI grading is off. The sample project uses a keyword check, and your own repos use compare mode.'),
-    h('li', { class: config.stt ? 'on' : 'off' }, config.stt ? 'Server speech-to-text is on.' : 'Transcripts come from your browser\'s speech recognition.'));
+    h('li', { class: config.stt || config.wispr ? 'on' : 'off' }, config.stt || config.wispr ? 'Server speech-to-text is on.' : 'Transcripts come from your browser\'s speech recognition.'));
 
   const action = mode === 'viva'
     ? [h('div', { class: 'cta' }, sampleBtn, h('p', { class: 'cta-note' }, 'Six questions about a small campus event-registration app built with Express and SQLite.')),
       h('form', { class: 'repoform', onsubmit: (e) => { e.preventDefault(); analyze(goBtn); } },
-        h('label', { for: 'repo' }, 'Or practise on your own public GitHub repo'), h('div', { class: 'inline' }, urlIn, goBtn)),
+        h('label', { for: 'repo' }, icon('github'), 'Or use your own public GitHub repo'), h('div', { class: 'inline' }, urlIn, goBtn)),
       err]
-    : h('div', { class: 'cta' }, h('button', { class: 'btn primary big loaf', type: 'button', onclick: () => go('#/pitch') }, icon('mic'), 'Start HR pitch'),
-      h('p', { class: 'cta-note' }, 'You hear the question, get a 3, 2, 1 countdown, then speak.'));
+    : h('div', { class: 'cta' }, h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/pitch') }, icon('mic'), 'Start HR pitch'));
 
-  mount(root, h('div', { class: 'home' },
+  mount(root, h('div', { class: 'home' + (mode === 'pitch' ? ' home-pitch' : '') },
     h('section', { class: 'home-main' },
       modes,
-      h('h1', { class: 'opener' }, h('span', { class: 'sr-only' }, o.sr), h('span', { class: 'hang', 'aria-hidden': 'true' }, '“'), o.q, h('span', { 'aria-hidden': 'true' }, '”')),
+      h('h1', { class: 'home-title' }, o.title),
       h('p', { class: 'lead' }, o.lead),
-      action,
+      action),
+    mode === 'viva' ? proofBlock() : null,
+    h('section', { class: 'how', 'aria-labelledby': 'how-title' },
+      h('h2', { id: 'how-title' }, 'How it works'),
+      h('ol', { class: 'how-steps' }, o.steps.map(([t, d]) => h('li', {}, h('strong', {}, t), h('span', {}, d))))),
+    h('footer', { class: 'home-foot' },
       status,
       h('nav', { class: 'footlinks', 'aria-label': 'Help and data' },
-        h('a', { href: '#/mic-help' }, 'Mic help'), h('a', { href: '#/privacy' }, 'Privacy and delete my data'))),
-    mode === 'viva' ? proofBlock() : null));
+        h('a', { href: '#/mic-help' }, 'Mic help'), h('a', { href: '#/privacy' }, 'Privacy and delete my data')))));
 }
 
-/** Prerecorded example next to the opener: a fictional answer, the cited lines, and how each claim held up. */
+/** Prerecorded example beside the intro: a fictional answer, the cited lines, and how each claim held up. */
 function proofBlock() {
   const box = h('aside', { class: 'proof', 'aria-label': 'Example feedback on a fictional answer', hidden: true });
   getSample().then((b) => {

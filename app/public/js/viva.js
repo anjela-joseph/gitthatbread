@@ -6,6 +6,7 @@ import { LiveSTT, sttSupported, LANGS } from './stt-live.js';
 import * as tts from './tts.js';
 import { detectCommand } from './commands.js';
 import { createCodeView, citeLabel } from './codeview.js';
+import { createStepper, reveal } from './components.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, keywordPanel, verdict, claimItem, VERDICT_LABEL } from './ui.js';
 
 const MIC_LABEL = { idle: 'Tap to answer', speaking: 'Tap to interrupt and answer', recording: 'Tap to stop', busy: 'Please wait' };
@@ -40,11 +41,11 @@ export function runViva({ root, bundle, config, state, go }) {
     icon('mic', 'icon i-mic'), icon('stop', 'icon i-stop'));
   const langSel = h('select', { 'aria-label': 'Speech language', onchange: (e) => { state.lang = e.target.value; } },
     LANGS.map(([v, t]) => h('option', { value: v, selected: v === state.lang }, t)));
-  const quick = h('div', { class: 'quick' },
-    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('repeat') }, 'Repeat'),
-    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('slower') }, 'Slower'),
-    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('skip') }, 'Skip'),
-    h('button', { class: 'btn quiet', type: 'button', onclick: () => command('idk') }, 'I don\'t know'));
+  const quickBtn = (cmd, ic, text) => h('button', { class: 'quick-btn', type: 'button', onclick: () => command(cmd) }, icon(ic), h('span', {}, text));
+  const quick = h('div', { class: 'quick', role: 'group', 'aria-label': 'Question controls' },
+    quickBtn('repeat', 'repeat', 'Repeat'), quickBtn('slower', 'slower', 'Slower'),
+    quickBtn('skip', 'skip', 'Skip'), quickBtn('idk', 'help', 'I don\'t know'));
+  const stepper = createStepper(['Listen', 'Answer', 'Check', 'Feedback'], { label: 'Steps for this question' });
   const dock = h('div', { class: 'dock' },
     h('div', { class: 'dock-in' },
       h('div', { class: 'dock-wave' }, canvas, countdown),
@@ -55,7 +56,10 @@ export function runViva({ root, bundle, config, state, go }) {
   mount(root,
     h('div', { class: 'viva' },
       h('div', { class: 'viva-meta' }, h('div', { class: 'viva-prog' }, progress, segbar), langSel),
-      qBox, notice, cv.el, liveBox, panel, dock));
+      h('section', { class: 'q-card', 'aria-label': 'Question' }, qBox, stepper.el),
+      notice,
+      h('section', { class: 'evidence', 'aria-labelledby': 'cv-label' }, h('h2', { class: 'evidence-label', id: 'cv-label' }, 'Where this lives in your code'), cv.el),
+      liveBox, panel, dock));
 
   // Space = mic (unless a control has focus, where Space already means "press")
   const onKey = (e) => {
@@ -71,12 +75,24 @@ export function runViva({ root, bundle, config, state, go }) {
     micLabel.textContent = MIC_LABEL[p];
     mic.setAttribute('aria-label', MIC_LABEL[p]);
     quick.hidden = p === 'busy';
+    syncStep();
+  }
+
+  /** What the step indicator shows follows the mic phase and what the panel holds. */
+  function syncStep() {
+    if (phase === 'speaking') return stepper.set(0, kind === 'followup' ? 'One follow-up question. Listen, then tap the mic to answer.' : 'Listen to the question. You can tap the mic to answer before it finishes.');
+    if (phase === 'recording') return stepper.set(1, 'Recording. Answer out loud, then tap the mic or pause for 3 seconds.');
+    if (phase === 'busy') return null; // the caller says what is happening
+    if (panel.querySelector('.confirm')) return stepper.set(2, 'Check what we heard. Keep it to get feedback, or record again.');
+    if (panel.querySelector('.result, .compare')) return stepper.set(3, 'Read the feedback, then go to the next question.');
+    if (panel.querySelector('.hint')) return stepper.set(1, 'Use the hint, then tap the mic to try once more.');
+    return stepper.set(1, 'Tap the mic and answer out loud.');
   }
   const note = (t) => { notice.hidden = !t; notice.textContent = t || ''; };
 
   // ---- flow ----
   (async function init() {
-    setPhase('busy'); qBox.textContent = 'Starting…';
+    setPhase('busy'); qBox.textContent = 'Starting…'; stepper.set(-1, 'Getting your first question ready…');
     try { sessionId = (await api.createSession('viva', bundle.repoKey)).sessionId; }
     catch (e) { mount(panel, errBox(e, init)); return; }
     clear(panel);
@@ -90,7 +106,7 @@ export function runViva({ root, bundle, config, state, go }) {
     kind = 'main'; retried = false; promptText = q.text;
     progress.textContent = `Question ${qi + 1} of ${bundle.questions.length}`;
     clear(segbar); bundle.questions.forEach((_, i) => segbar.append(h('i', { class: i < qi ? 'done' : i === qi ? 'cur' : '' })));
-    qBox.textContent = q.text; note(null); liveBox.textContent = ''; clear(panel);
+    reveal(qBox, q.text); note(null); liveBox.textContent = ''; clear(panel);
     cv.show(q.file, [q]);
     say(`Question ${qi + 1}. ${q.text}`);
     await speakPrompt(promptText, 1.0, token);
@@ -148,7 +164,7 @@ export function runViva({ root, bundle, config, state, go }) {
     if (reason === 'no_speech') { note('No answer heard. Moving on.'); return finishTurn({ transcript: '', mode: 'graded', local: { verdict: 'no_answer' }, noGradeCall: true }); }
 
     const turnId = uuid();
-    say('Transcribing');
+    say('Transcribing'); stepper.set(2, 'Turning your answer into text…');
     const cap = await captureTranscript({ turnId, blob, kind: 'viva', lang: state.lang, liveText: spokenLive || liveText, config, repoKey: bundle.repoKey });
     if (!alive) return;
     liveBox.textContent = '';
@@ -179,6 +195,7 @@ export function runViva({ root, bundle, config, state, go }) {
     if (!transcript.trim()) return finishTurn({ turnId, transcript: '', local: { verdict: 'no_answer' }, noGradeCall: false, gradePayload: gp(turnId, '', isFU) });
     if (!config.llm && !bundle.sample) return compare(turnId, transcript);
     say('Grading');
+    stepper.set(3, 'Checking your answer against the code…');
     mount(panel, h('p', { class: 'muted' }, 'Checking your answer against the code…'));
     const payload = gp(turnId, transcript, isFU);
     let r;
@@ -255,7 +272,7 @@ export function runViva({ root, bundle, config, state, go }) {
     say(`Result: ${VERDICT_LABEL[r.verdict] || r.verdict}. ${r.feedback || ''}`);
     if (r.followUp && !followUpUsed && !isFU) { // exactly one follow-up per session
       followUpUsed = true; kind = 'followup'; promptText = r.followUp;
-      qBox.textContent = r.followUp;
+      reveal(qBox, r.followUp);
       panel.firstChild.append(h('div', { class: 'followup' }, h('p', { class: 'muted' }, 'Follow-up question'), h('strong', {}, r.followUp),
         h('p', { class: 'muted small' }, 'Tap the mic to answer it.')));
       speakPrompt(r.followUp, 1.0);
@@ -274,6 +291,7 @@ export function runViva({ root, bundle, config, state, go }) {
 
   async function finish() {
     setPhase('busy'); clear(panel);
+    stepper.set(3, 'Building your report…');
     mount(panel, h('p', { class: 'muted' }, 'Building your report…'));
     let report = null;
     try { report = await api.finish(sessionId); } catch { /* local fallback in report.js */ }
