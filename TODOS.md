@@ -1,14 +1,14 @@
 # TODOS
 
-Deferred work from the /autoplan review of SPEC.md (2026-11-29). Each item says why it was deferred and where to start. P1 = do next, P2 = this season, P3 = later.
+Deferred work from the SPEC.md review (2026-11-29). Each item says why it was deferred and where to start. P1 = do next, P2 = this season, P3 = later.
 
 ## P1
 
 ### Run the Eng review on the amended spec
-- **What:** `/plan-eng-review` on SPEC.md (architecture, test plan, failure modes for the Wave 2 requirements).
-- **Why:** The autoplan run stopped before its Eng phase at the owner's request; nothing in Wave 2 has had an engineering review.
-- **Context:** Full review record: `.gstack/tmp/autoplan/SPEC-autoplan.md` (git-excluded). Start with the transcribe chain, `processors`, and the DX requirements.
-- **Effort:** human ~2h / CC ~30min
+- **What:** An engineering review of SPEC.md (architecture, test plan, failure modes for the Wave 2 requirements).
+- **Why:** The review stopped before its engineering pass; nothing in Wave 2 has had an engineering review.
+- **Context:** Start with the transcribe chain, `processors`, and the DX requirements.
+- **Effort:** ~2h
 
 ### HR Pitch interviewer: cut the owner's footage into clips
 - **What:** The owner films a ~30 s vertical video of themselves asking the question and then listening (shooting guide below). Cut it with ffmpeg into `question.mp4` (with audio), `listening.mp4` and `nodding.mp4` (silent seamless loops), `smile.mp4` (silent, once) and `portrait.jpg`, then list them in `app/public/interviewer/clips.json`. The full-screen interview mode and all switching logic are already built (`app/public/js/interviewer.js`, `pitch.js`); with `{}` nothing shows.
@@ -19,24 +19,24 @@ Deferred work from the /autoplan review of SPEC.md (2026-11-29). Each item says 
 - **What:** Verify with one live call whether `claude-haiku-5-5` (default `LLM_MODEL`) truncates JSON at `max_tokens` 900/1200/3000 because adaptive thinking is on by default.
 - **Why:** Truncated JSON → retry → 503 `llm_invalid`, so the student sees "try again" more often than needed.
 - **Context:** If confirmed: set `output_config:{effort:'low'}` or disable thinking, raise `max_tokens`, and treat `stop_reason` `max_tokens`/`refusal` as distinct failures in `app/src/providers/llm.js`.
-- **Effort:** human ~1h / CC ~10min
+- **Effort:** ~1h
 
 ### LLM auth errors look retryable and are not logged
 - **What:** `llmFailure` (server.js:121) maps 401/403/404 to a retryable 503 with no log; the client retries 6 times and each try is metered (~12 of `DAILY_LLM_CALLS_CAP` per answer on a bad key).
 - **Context:** Add an `llm_miss` warn line like `stt_miss`, `retryable:false` for auth/model errors, and stop client retries on it.
-- **Effort:** human ~2h / CC ~15min
+- **Effort:** ~2h
 
-### Grading-accuracy eval and an "I disagree" flag (CEO-10)
+### Grading-accuracy eval and an "I disagree" flag
 - **What:** ~40 labelled answers on the sample repo across English, Hinglish, Hindi, Tamil, Malayalam and correct/partial/wrong; track verdict agreement and valid-citation rate; gate prompt/model changes on it. Add a per-turn "I disagree" flag stored in `turns`.
 - **Why:** Trust in the grade is the product. No measurement exists today.
 - **Context:** Also covers the design finding that "unsure" means three things (student said so / unverifiable / LLM failure): add `unsureReason`.
-- **Effort:** human ~2 days / CC ~2h
+- **Effort:** ~2 days
 
 ## P2
 
-- **Question rotation + "Practise this project again" (CEO-6, CEO-7).** Re-serving the same 6 cached questions trains memorisation. Add a pool of 2-3 questions per kind (weighted to weak kinds and concepts), sample variants in sample.json, then the History button with `/api/progress.last`. Effort: human ~1.5 days / CC ~1h.
-- **20-clip word-error-rate test to settle the engine order (CEO-13).** Indian-English and Hinglish technical answers through Wispr, Sarvam and Groq Whisper; keep Wispr first only if it wins. Effort: human ~4h / CC ~30min.
-- **Per-owner daily quotas (CEO-11)** under the global caps, so one student cannot drain the server's speech seconds. Effort: human ~4h / CC ~20min.
+- **Question rotation + "Practise this project again".** Re-serving the same 6 cached questions trains memorisation. Add a pool of 2-3 questions per kind (weighted to weak kinds and concepts), sample variants in sample.json, then the History button with `/api/progress.last`. Effort: ~1.5 days.
+- **20-clip word-error-rate test to settle the engine order.** Indian-English and Hinglish technical answers through Wispr, Sarvam and Groq Whisper; keep Wispr first only if it wins. Effort: ~4h.
+- **Per-owner daily quotas** under the global caps, so one student cannot drain the server's speech seconds. Effort: ~4h.
 - **Campus NAT and the per-IP rate limit.** `RATE_LIMIT_PER_MIN=30` is shared by a whole campus behind one IP; document it and consider keying on the owner cookie too.
 - **`STT_MODEL` per-host default.** The spec suggests Groq for `STT_BASE_URL`, but the default `whisper-1` is not a Groq model; add host defaults (api.groq.com → `whisper-large-v3-turbo`) or refuse at boot with a reason.
 - **Boot provider summary.** One startup line naming why each provider is off (env var names only) and `providerReasons` in `/healthz`.
@@ -46,10 +46,10 @@ Deferred work from the /autoplan review of SPEC.md (2026-11-29). Each item says 
 
 ## P3
 
-- **STT circuit breaker + engine health in `/healthz` (CEO-12).**
-- **Live-transcript (Web Speech) off toggle (CEO-14).**
-- **Placement-cell edition (CEO-15).** Batch readiness and weakest-concept heatmap for a college's placement cell.
-- **Shareable report card / PDF (CEO-8).**
+- **STT circuit breaker + engine health in `/healthz`.**
+- **Live-transcript (Web Speech) off toggle.**
+- **Placement-cell edition.** Batch readiness and weakest-concept heatmap for a college's placement cell.
+- **Shareable report card / PDF.**
 - **Home and report ordering (design F1, F4); pitch compare layout at 360 px (F22).**
 - **DESIGN.md** via `/design-consultation`, promoting the tokens in `app/public/css/base.css`.
 - **Error-code registry** in SPEC (all codes the server emits, with anchors); consider RFC 9457 bodies; split `rate_limited` into GitHub vs app limiter codes.

@@ -1,9 +1,3 @@
 .env
 app/data/
 node_modules/
-
-.claude/agents/builder.md
-.claude/agents/helper.md
-.claude/agents/reviewer.md
-.claude/agents/scout.md
-CLAUDE.md
