@@ -6,5 +6,4 @@ node_modules/
 .claude/agents/helper.md
 .claude/agents/reviewer.md
 .claude/agents/scout.md
-.env.example
 CLAUDE.md
