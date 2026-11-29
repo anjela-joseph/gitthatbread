@@ -120,9 +120,11 @@ and open http://localhost:3000 in Chrome on the phone.
 
 If the phone cannot connect, allow Docker through the computer's firewall for private networks.
 
-## HR Pitch interviewer video (optional)
+## HR Pitch interviewer video
 
-HR Pitch can show a real person as the interviewer: tapping Start turns the whole screen into a video of them asking the question, nodding while you talk and smiling when you finish. It ships switched off (`app/public/interviewer/clips.json` is `{}`). To add one, film a vertical phone video, cut it into `question.mp4` (with audio), `listening.mp4` and `nodding.mp4` (silent loops), `smile.mp4` and `portrait.jpg`, put them in `app/public/interviewer/`, list them in `clips.json`, and rebuild with `docker compose up -d --build`. The exact clip spec is in [SPEC.md](SPEC.md#hr-pitch-interviewer).
+In HR Pitch, tapping Start opens a video-call screen: the interviewer in the main tile asks the question in her own voice, listens while you talk and smiles when you finish, while your own camera shows you to yourself in a small self-view, with live captions and call controls. Practising feels like facing a person on a call rather than talking to a screen. Your camera is only shown on your screen; video is never recorded or sent. She is a fictional AI presenter made on HeyGen's free plan, so her video carries HeyGen's watermark.
+
+The clips live in `app/public/interviewer/` and are listed in `clips.json`. To swap in your own interviewer, film a vertical phone video, cut it into `question.mp4` (with audio), `listening.mp4` and `nodding.mp4` (silent loops), `smile.mp4` and `portrait.jpg`, list them in `clips.json`, and rebuild with `docker compose up -d --build`. Set `clips.json` to `{}` to turn the interviewer off. The exact clip spec is in [SPEC.md](SPEC.md#hr-pitch-interviewer).
 
 ## Troubleshooting
 

@@ -211,26 +211,79 @@
 .interviewer .iv-clip.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .interviewer .iv-clip { transition: none; } }
 
-/* Interview mode: the interviewer is the whole screen, like a video call. Only a timer and Stop sit on top. */
+/* Interview mode: a video call. The interviewer is the main tile, the student's camera a small self-view (shown on
+   this screen only, never recorded), with captions under the tiles and round call controls. Dark in both themes,
+   like call apps; the amber speaking ring and bars use the app's brand colour. */
 body.iv-live-on { overflow: hidden; }
-.iv-live { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; }
-.iv-live .interviewer { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; aspect-ratio: auto;
+html:has(> body.iv-live-on) { scrollbar-gutter: auto; overflow: hidden; } /* no empty scrollbar strip beside the call */
+.iv-live.call { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: #18191b; color: #f3f1ec; font-family: var(--f-sans); }
+.call-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.call-title { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.call-title strong { font-size: var(--t-16); font-weight: 600; }
+.call-title span { font-size: var(--t-13); color: #b3ada3; }
+.call-timer { flex: none; padding: 7px 12px; border-radius: 999px; background: #2b2c2f; font: 500 var(--t-15)/1 var(--f-mono); font-variant-numeric: tabular-nums; }
+.call-timer.warn { background: #c77700; color: #fff; }
+
+.call-stage { position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 16px; }
+.call-tile { position: relative; overflow: hidden; border-radius: 16px; background: #2b2c2f; }
+.call-tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 3px transparent; transition: box-shadow .2s ease-out; }
+.call-tile[data-speaking="1"]::after { box-shadow: inset 0 0 0 3px #eeb04a; }
+/* Laptops: a two-person gallery, like a 1:1 call. Both tiles are full-height 4:5 portrait tiles side by side, so her
+   vertical footage keeps natural head-and-shoulders framing and the student sees themself at the same size. */
+.call-main, .call-self { height: 100%; aspect-ratio: 4 / 5; max-width: calc(50% - 8px); }
+.call-main .interviewer { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; aspect-ratio: auto;
   margin: 0; border-radius: 0; box-shadow: none; }
-/* Landscape screens (laptops): show the whole vertical video, centred, instead of cropping the face. */
-@media (orientation: landscape) { .iv-live .interviewer .iv-still, .iv-live .interviewer .iv-clip { object-fit: contain; } }
-.live-timer { position: absolute; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
-  padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: #fff;
-  font: 500 var(--t-15)/1.2 var(--f-sans); font-variant-numeric: tabular-nums; }
-.live-timer.warn { background: rgba(199, 119, 0, .9); }
-.live-note { position: absolute; left: 0; right: 0; bottom: calc(124px + env(safe-area-inset-bottom)); margin: 0; text-align: center;
-  font-size: var(--t-21); font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
-.live-note:empty { display: none; }
-.live-stop { position: absolute; left: 50%; bottom: max(32px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-  width: 76px; height: 76px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
-  background: var(--rec); color: var(--on-rec); box-shadow: 0 4px 20px rgba(0, 0, 0, .4); }
-.live-stop[hidden] { display: none; }
-.live-stop svg { width: 30px; height: 30px; }
-.live-stop:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+/* Self-view: the student's own camera, mirrored like a mirror. */
+.call-cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.call-self.no-cam .call-cam { display: none; }
+.call-avatar { display: none; position: absolute; inset: 0; margin: auto; width: 60px; height: 60px; border-radius: 50%;
+  place-items: center; background: #8a5d00; color: #fff; font-weight: 600; font-size: var(--t-15); }
+.call-self.no-cam .call-avatar { display: grid; }
+.call-label { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% - 20px);
+  padding: 4px 10px; border-radius: 8px; background: rgba(0, 0, 0, .55); font-size: var(--t-13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: none; }
+.call-bars i { width: 3px; height: 4px; border-radius: 2px; background: #eeb04a; opacity: .55; }
+[data-speaking="1"] .call-bars i { opacity: 1; animation: call-bar .8s ease-in-out infinite; }
+[data-speaking="1"] .call-bars i:nth-child(2) { animation-delay: .15s; }
+[data-speaking="1"] .call-bars i:nth-child(3) { animation-delay: .3s; }
+@keyframes call-bar { 0%, 100% { height: 4px; } 50% { height: 12px; } }
+.call-note { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 16px; border-radius: 999px;
+  background: rgba(0, 0, 0, .65); font-size: var(--t-16); font-weight: 600; white-space: nowrap; }
+.call-note:empty { display: none; }
+
+.call-caption { justify-self: center; width: min(900px, 100%); min-height: calc(1.45em * 2 + 12px); margin: 0; padding: 6px 14px;
+  border-radius: 10px; background: rgba(0, 0, 0, .55); text-align: center; font-size: var(--t-18); line-height: 1.45; }
+.call-caption b { color: #eeb04a; font-weight: 600; }
+.call-caption:empty { background: transparent; }
+.iv-live.cc-off .call-caption { visibility: hidden; }
+
+.call-controls { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.call-btn { width: var(--tap); height: var(--tap); flex: none; display: inline-grid; place-items: center; border: 0; border-radius: 50%;
+  background: #3a3b3f; color: #fff; cursor: pointer; }
+.call-btn svg { width: 24px; height: 24px; }
+.call-btn[aria-pressed="false"] { background: #e8e5df; color: #18191b; }
+.call-btn .i-off, .call-btn[aria-pressed="false"] .i-on { display: none; }
+.call-btn[aria-pressed="false"] .i-off { display: inline; }
+.call-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.call-mic { cursor: default; box-shadow: 0 0 0 calc(var(--lvl, 0) * 8px) rgba(238, 176, 74, .45); transition: box-shadow .08s linear; }
+.call-end { width: 76px; border-radius: 28px; background: #c0331f; }
+.call-end svg { width: 28px; height: 28px; }
+.call-end:disabled { opacity: .5; cursor: default; }
+
+/* Phones held upright: the interviewer fills the stage and the self-view floats in its top-right corner. */
+@media (orientation: portrait) {
+  .call-main { width: 100%; height: 100%; max-width: none; aspect-ratio: auto; }
+  .call-self { position: absolute; top: 10px; right: 10px; z-index: 1; width: 30vw; max-width: 180px; height: auto; aspect-ratio: 3 / 4;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
+  .call-caption { font-size: var(--t-16); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-speaking="1"] .call-bars i { animation: none; height: 12px; }
+  .call-tile::after, .call-mic { transition: none; }
+}
 .stage { display: flex; flex-direction: column; gap: var(--sp-4); }
 .stage:empty { display: none; }
 .stage-center { align-items: center; text-align: center; padding-top: var(--sp-7); padding-bottom: var(--sp-7); }

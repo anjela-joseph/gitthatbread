@@ -299,6 +299,7 @@ function privacyView() {
     h('h1', { class: 'title' }, 'Privacy'),
     h('ul', { class: 'facts' },
       h('li', {}, 'Recordings are saved on this device; this server does not store audio.'),
+      h('li', {}, 'In the HR pitch interview, your camera only shows you to yourself as a self-view. Video is never recorded or sent.'),
       h('li', {}, 'The server keeps transcripts, grades and reports for your sessions, linked to an anonymous cookie, or to your email if you log in.'),
       h('li', {}, 'Server logs never contain audio, transcripts or emails.'),
       h('li', {}, 'The live transcript uses your browser\'s own speech recognition. In Chrome, that sends your audio to Google.')),

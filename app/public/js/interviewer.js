@@ -157,5 +157,8 @@ export async function createInterviewer() {
   }
 
   show('listening');
-  return { el, ask, set, listen, cue, smile, destroy, hasQuestion: !!clips.question };
+  const str = (v) => (typeof v === 'string' ? v.trim().slice(0, 300) : '');
+  // name / role / questionText (the words spoken in the question clip) label the call tile and its captions.
+  return { el, ask, set, listen, cue, smile, destroy, hasQuestion: !!clips.question,
+    name: str(m.name), role: str(m.role), questionText: str(m.questionText) };
 }

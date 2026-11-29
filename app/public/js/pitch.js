@@ -108,21 +108,44 @@ export function runPitch({ root, config, state, go }) {
   }
 
   /**
-   * Interview mode (when interviewer clips are installed): the whole screen becomes the interviewer, like a video
-   * call. She asks the question in her own recorded voice (computer voice only if there is no question clip),
-   * then listens and nods while the student answers. The only things on top are a small timer and a Stop button.
+   * Interview mode (when interviewer clips are installed): a video call. The interviewer is the main tile; the
+   * student's own camera is a small self-view, shown only on this screen (never recorded or sent). She asks the
+   * question in her recorded voice (computer voice only if there is no question clip), then listens while the
+   * student answers. Captions, an answer timer and call controls (camera, captions, end) sit around the tiles.
    */
-  let liveUi = null;
+  let liveUi = null; let cam = null; let answering = false;
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
   async function startLive() {
-    const timer = h('div', { class: 'live-timer', 'aria-hidden': 'true' }, `0:00 / 0:${String(windowSec).padStart(2, '0')}`);
-    const note = h('p', { class: 'live-note' });
-    const stopBtn = h('button', { class: 'live-stop', type: 'button', 'aria-label': 'Stop recording', hidden: true, onclick: () => rec && rec.stop('tap') }, icon('stop'));
-    const overlay = h('div', { class: 'iv-live', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Interview' }, iv.el, timer, note, stopBtn);
-    const onKey = (e) => { if (e.code === 'Space' && rec && !stopBtn.hidden) { e.preventDefault(); rec.stop('tap'); } };
+    answering = false;
+    const ivName = iv.name || 'Priya';
+    const timer = h('div', { class: 'call-timer', 'aria-hidden': 'true' }, `${clock(0)} / ${clock(windowSec)}`);
+    const note = h('p', { class: 'call-note', 'aria-hidden': 'true' });
+    const caption = h('p', { class: 'call-caption', 'aria-hidden': 'true' });
+    const bars = () => h('span', { class: 'call-bars', 'aria-hidden': 'true' }, h('i', {}), h('i', {}), h('i', {}));
+    const mainTile = h('div', { class: 'call-tile call-main' }, iv.el, note,
+      h('span', { class: 'call-label' }, bars(), `${ivName} · ${iv.role || 'HR interviewer'}`));
+    const camVideo = h('video', { class: 'call-cam', muted: true, playsinline: true, autoplay: true, 'aria-hidden': 'true' });
+    camVideo.muted = true;
+    const selfTile = h('div', { class: 'call-tile call-self no-cam' }, camVideo,
+      h('div', { class: 'call-avatar', 'aria-hidden': 'true' }, 'You'), h('span', { class: 'call-label' }, bars(), 'You'));
+    const micDot = h('span', { class: 'call-btn call-mic', 'aria-hidden': 'true' }, icon('mic'));
+    const camBtn = h('button', { class: 'call-btn', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Camera self-view', onclick: () => (cam ? stopCam() : startCam()) },
+      icon('camera', 'icon i-on'), icon('camoff', 'icon i-off'));
+    const ccBtn = h('button', { class: 'call-btn', type: 'button', 'aria-pressed': 'true', 'aria-label': 'Captions', onclick: () => toggleCaptions() }, icon('captions'));
+    const endBtn = h('button', { class: 'call-btn call-end', type: 'button', 'aria-label': 'Leave the interview', onclick: () => endCall() }, icon('hangup'));
+    const overlay = h('div', { class: 'iv-live call', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Interview call' },
+      h('div', { class: 'call-top' },
+        h('div', { class: 'call-title' }, h('strong', {}, 'HR interview'), h('span', {}, 'Campus placement · practice round')), timer),
+      h('div', { class: 'call-stage' }, mainTile, selfTile),
+      caption,
+      h('div', { class: 'call-controls' }, micDot, camBtn, ccBtn, endBtn));
+    const onKey = (e) => { if (e.code === 'Space' && answering && rec) { e.preventDefault(); rec.stop('tap'); } };
     document.addEventListener('keydown', onKey);
-    liveUi = { overlay, timer, note, stopBtn, onKey };
+    liveUi = { overlay, timer, note, caption, mainTile, selfTile, camVideo, camBtn, ccBtn, endBtn, micDot, onKey, loudAt: 0 };
     document.body.append(overlay); document.body.classList.add('iv-live-on');
     if (overlay.requestFullscreen) overlay.requestFullscreen().catch(() => { /* still a full-window overlay */ });
+    note.textContent = 'Joining…';
 
     // Ask for the mic first (permission prompt), so the answer can start the moment the question ends.
     rec = new Recorder({
@@ -131,28 +154,83 @@ export function runPitch({ root, config, state, go }) {
       onStop: (res) => onRecorded(res),
     });
     try { await rec.prepare(); } catch (e) { rec = null; exitLive(); mount(stage, micErrorPanel(e, start)); say('Microphone unavailable'); return; }
-    if (!alive) { rec.cancel(); return; }
+    if (!alive || !rec) { if (rec) rec.cancel(); return; }
+    await startCam(); // camera self-view; if it is refused or missing, the tile just shows "You"
+    if (!alive || !rec || !liveUi) return;
+    note.textContent = '';
 
     say(PITCH_PROMPT);
+    mainTile.dataset.speaking = '1';
+    setCaption(ivName, iv.questionText || PITCH_PROMPT);
     const voiced = await iv.ask();
-    if (!voiced) { iv.set('speaking'); await tts.speak(PITCH_PROMPT); iv.set('listening'); }
-    if (!alive || !rec) return;
+    if (!alive || !rec || !liveUi) return;
+    if (!voiced) { setCaption(ivName, PITCH_PROMPT); iv.set('speaking'); await tts.speak(PITCH_PROMPT); iv.set('listening'); }
+    if (!alive || !rec || !liveUi) return;
+    mainTile.dataset.speaking = '0';
     await new Promise((r) => setTimeout(r, 500));
-    if (!alive || !rec) return;
-    live = new LiveSTT((fin, interim) => { liveText = (fin + ' ' + interim).trim(); });
+    if (!alive || !rec || !liveUi) return;
+    live = new LiveSTT((fin, interim) => { liveText = (fin + ' ' + interim).trim(); if (answering) setCaption('You', liveText); });
     live.start(state.lang);
-    rec.begin(); tts.beep(988, 120); say('Your turn. Recording.');
+    rec.begin(); answering = true; tts.beep(988, 120); say('Your turn. Recording.');
+    setCaption('', '');
     note.textContent = 'Your turn';
-    setTimeout(() => { if (liveUi) liveUi.note.textContent = ''; }, 1500);
-    stopBtn.hidden = false; stopBtn.focus();
-    iv.listen(() => (rec ? rec.rms() : 0)); // nods while the student talks
+    setTimeout(() => { if (liveUi && liveUi.note.textContent === 'Your turn') liveUi.note.textContent = ''; }, 1500);
+    endBtn.setAttribute('aria-label', 'End your answer'); endBtn.focus();
+    iv.listen(() => (rec ? rec.rms() : 0)); // livelier while the student talks
   }
 
-  /** Timer in interview mode; at limit-5 s a beep, a vibration and an amber timer, but no computer voice. */
+  /** Captions under the tiles: who is speaking and what they said (the student's from live speech recognition). */
+  function setCaption(who, text) {
+    if (!liveUi) return;
+    const t = String(text || '');
+    const shown = t.length > 160 ? '…' + t.slice(-160) : t;
+    mount(liveUi.caption, shown ? [h('b', {}, who + ': '), shown] : []);
+  }
+
+  function toggleCaptions() {
+    if (!liveUi) return;
+    const on = liveUi.ccBtn.getAttribute('aria-pressed') !== 'true';
+    liveUi.ccBtn.setAttribute('aria-pressed', String(on));
+    liveUi.overlay.classList.toggle('cc-off', !on);
+  }
+
+  /** The student's own camera, for the self-view tile only: it is never recorded, uploaded or stored. */
+  async function startCam() {
+    if (!liveUi || cam || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }, audio: false });
+      if (!liveUi) { s.getTracks().forEach((t) => t.stop()); return; }
+      cam = s; liveUi.camVideo.srcObject = s;
+      const p = liveUi.camVideo.play(); if (p && p.catch) p.catch(() => {});
+      liveUi.selfTile.classList.remove('no-cam'); liveUi.camBtn.setAttribute('aria-pressed', 'true');
+    } catch { /* refused, busy or no camera: the self-view shows "You" */ }
+  }
+
+  function stopCam() {
+    if (cam) cam.getTracks().forEach((t) => t.stop());
+    cam = null;
+    if (liveUi) { liveUi.camVideo.srcObject = null; liveUi.selfTile.classList.add('no-cam'); liveUi.camBtn.setAttribute('aria-pressed', 'false'); }
+  }
+
+  /** End button: while answering it ends the answer; before that it leaves the interview. */
+  function endCall() {
+    if (answering && rec) { rec.stop('tap'); return; }
+    const r = rec; rec = null; if (r) r.cancel();
+    if (live) { live.stop(); live = null; }
+    tts.cancel();
+    exitLive(); home();
+    say('Left the interview.');
+  }
+
+  /** Answer timer, speaking ring on the self-view, mic level; at limit-5 s a beep, a vibration and an amber timer. */
   function onLiveTick(elapsed) {
     if (!liveUi) return;
     const s = Math.min(windowSec, Math.floor(elapsed));
-    liveUi.timer.textContent = `0:${String(s).padStart(2, '0')} / 0:${String(windowSec).padStart(2, '0')}`;
+    liveUi.timer.textContent = `${clock(s)} / ${clock(windowSec)}`;
+    const level = rec ? rec.rms() : 0; const now = performance.now();
+    if (level > 0.015) liveUi.loudAt = now;
+    liveUi.selfTile.dataset.speaking = now - liveUi.loudAt < 350 ? '1' : '0';
+    liveUi.micDot.style.setProperty('--lvl', Math.min(1, level * 14).toFixed(2));
     if (!cued && elapsed >= windowSec - 5 && windowSec > 5) {
       cued = true; tts.beep(740, 120);
       if (navigator.vibrate) navigator.vibrate(80);
@@ -162,6 +240,8 @@ export function runPitch({ root, config, state, go }) {
   }
 
   function exitLive() {
+    answering = false;
+    stopCam();
     if (!liveUi) return;
     const { overlay, onKey } = liveUi; liveUi = null;
     document.removeEventListener('keydown', onKey);
@@ -183,7 +263,10 @@ export function runPitch({ root, config, state, go }) {
   async function onRecorded({ blob, durationSec }) {
     const spoken = live ? live.stop() : '';
     live = null; rec = null;
-    if (liveUi) { liveUi.stopBtn.hidden = true; await iv.smile(); exitLive(); }
+    if (liveUi) {
+      answering = false; liveUi.endBtn.disabled = true; liveUi.selfTile.dataset.speaking = '0'; setCaption('', '');
+      await iv.smile(); exitLive();
+    }
     if (!alive) return;
     mount(stage, h('section', { class: 'sheet stage-center' }, h('p', { class: 'muted' }, 'Transcribing…')));
     const turnId = uuid();

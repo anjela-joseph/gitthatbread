@@ -10,10 +10,10 @@ Deferred work from the SPEC.md review (2026-11-29). Each item says why it was de
 - **Context:** Start with the transcribe chain, `processors`, and the DX requirements.
 - **Effort:** ~2h
 
-### HR Pitch interviewer: cut the owner's footage into clips
-- **What:** The owner films a ~30 s vertical video of themselves asking the question and then listening (shooting guide below). Cut it with ffmpeg into `question.mp4` (with audio), `listening.mp4` and `nodding.mp4` (silent seamless loops), `smile.mp4` (silent, once) and `portrait.jpg`, then list them in `app/public/interviewer/clips.json`. The full-screen interview mode and all switching logic are already built (`app/public/js/interviewer.js`, `pitch.js`); with `{}` nothing shows.
+### HR Pitch interviewer: replace the watermarked clips
+- **What:** The shipped interviewer clips come from HeyGen's free plan: they carry HeyGen's watermark and the source has no distinct nods (the `nodding` loop is just livelier listening). Replace them with a paid HeyGen export or the owner's own ~30 s vertical video of asking the question and then listening (shooting guide below). Cut it with ffmpeg into `question.mp4` (with audio), `listening.mp4` and `nodding.mp4` (silent seamless loops), `smile.mp4` (silent, once) and `portrait.jpg`, then list them in `app/public/interviewer/clips.json`. The full-screen interview mode and all switching logic are already built (`app/public/js/interviewer.js`, `pitch.js`).
 - **Shooting guide:** phone held vertically on a stand at eye level, front camera, 1080p 30 fps; face and shoulders in frame, look into the lens; light from in front (face a window), quiet room, plain background. Script: 2 s neutral → say exactly "Who is your project for, and how does it help them?" (if the wording differs, update `PITCH_PROMPT` in pitch.js to match) → about 20 s listening silently with small natural nods every few seconds and normal blinking, eyes on the lens → a warm smile and nod for 2–3 s → hold still 1 s. Send the original file (not via WhatsApp, which compresses it).
-- **Check after cutting:** lips in sync with the voice, loops have no visible jump, each clip ≤ ~2 MB, the earlier generated OpenArt clip stays removed.
+- **Check after cutting:** lips in sync with the voice, loops have no visible jump, each clip ≤ ~2 MB.
 
 ### Default model may spend its token budget thinking
 - **What:** Verify with one live call whether `claude-haiku-5-5` (default `LLM_MODEL`) truncates JSON at `max_tokens` 900/1200/3000 because adaptive thinking is on by default.
