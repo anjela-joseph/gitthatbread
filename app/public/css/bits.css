@@ -1,0 +1,83 @@
+/* Styles for the React Bits islands (js/bits/, mounted by js/islands.js). */
+
+/* ---- React Bits SpotlightCard, verbatim ---- */
+.spotlight-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 2rem;
+  border-radius: 1.5rem;
+  background-color: var(--spotlight-card-surface);
+  box-shadow: var(--spotlight-card-shadow);
+}
+
+.spotlight-card__light,
+.spotlight-card__grain,
+.spotlight-card__border,
+.spotlight-card__edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.spotlight-card__light,
+.spotlight-card__grain {
+  z-index: -1;
+  opacity: 0;
+}
+
+.spotlight-card__grain {
+  background-size: 160px 160px;
+  mix-blend-mode: overlay;
+}
+
+.spotlight-card__border,
+.spotlight-card__edge {
+  z-index: 1;
+  padding: 1px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.spotlight-card__border {
+  background: var(--spotlight-card-border);
+}
+
+.spotlight-card__edge {
+  opacity: 0;
+}
+
+/* ---- island helpers ---- */
+/* Holds plain-DOM children inside a React wrapper and lays out as if it were not there. */
+.bits-slot { display: contents; }
+
+/* Entrance animations (pending() in js/islands.js): the plain text hides while its island loads, so it never
+   flashes before animating in. JS unhides it on success, failure or timeout; these keyframes are the backstop,
+   and also unhide SplitText's own copy if its split never happens (animations beat inline styles). */
+@media (prefers-reduced-motion: no-preference) {
+  .bits-pending { visibility: hidden; animation: bits-show 0s 1.5s forwards; }
+}
+.split-parent { animation: bits-show 0s 2.5s forwards; }
+@keyframes bits-show { to { visibility: visible; } }
+
+/* ---- React Bits AeroShards, verbatim (home backdrop, js/fx.js) ---- */
+.aero-shards {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.aero-shards-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}

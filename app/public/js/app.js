@@ -6,11 +6,18 @@ import * as tts from './tts.js';
 import { runViva } from './viva.js';
 import { runPitch } from './pitch.js';
 import { renderReport, renderExample } from './report.js';
-import { resumePending, micErrorPanel, claimItem } from './ui.js';
+import { resumePending, micErrorPanel } from './ui.js';
+import { island, pending, reduceMotion, splitHeading } from './islands.js';
+import * as fx from './fx.js';
 
 const root = document.getElementById('app');
 const state = { config: { stt: false, llm: false, login: false, limits: { maxAnswerSec: 90 } }, bundle: null, mode: 'viva', lang: 'en-IN', report: null, attempts: [], folderCtx: null, example: null };
 let cleanup = null;
+
+// React Bits islands on the current screen (their dispose functions); unmounted whenever the screen is rebuilt.
+let islands = [];
+const track = (dispose) => { islands.push(dispose); };
+function disposeIslands() { for (const dispose of islands) dispose(); islands = []; }
 
 export const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
 
@@ -29,6 +36,8 @@ async function loadSample() {
 // ---- routing ----
 async function route() {
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
+  disposeIslands();
+  fx.stop(); // home and viva start it again in the same tick, so the backdrop keeps running between them
   tts.cancel();
   const [, path = '', arg] = (location.hash || '#/').slice(1).split('/');
   const need = (cond) => { if (!cond) { go('#/'); return false; } return true; };
@@ -37,7 +46,7 @@ async function route() {
     case '': return home();
     case 'confirm': return need(state.bundle) && confirmView();
     case 'folder': return need(state.folderCtx) && folderView();
-    case 'viva': if (need(state.bundle)) cleanup = runViva({ root, bundle: state.bundle, config: state.config, state, go }); return null;
+    case 'viva': if (need(state.bundle)) { fx.start(); cleanup = runViva({ root, bundle: state.bundle, config: state.config, state, go }); } return null;
     case 'pitch': cleanup = runPitch({ root, config: state.config, state, go }); return null;
     case 'report': return need(state.report) && reportView();
     case 'example': return exampleView();
@@ -74,6 +83,8 @@ const OPENERS = {
 function home() {
   const { config, mode } = state;
   const o = OPENERS[mode];
+  disposeIslands(); // switching Code Viva / HR Pitch re-renders home without a route change
+  fx.start();
   const err = h('div', { class: 'errslot', role: 'alert' });
   const urlIn = h('input', { type: 'url', id: 'repo', placeholder: 'https://github.com/owner/repo', autocomplete: 'off', inputmode: 'url' });
   const modes = h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Interview type' },
@@ -116,13 +127,15 @@ function home() {
       err]
     : h('div', { class: 'cta' }, h('button', { class: 'btn primary big', type: 'button', onclick: () => go('#/pitch') }, icon('mic'), 'Start HR pitch'));
 
-  mount(root, h('div', { class: 'home' + (mode === 'pitch' ? ' home-pitch' : '') },
+  const title = h('h1', { class: 'home-title' });
+  track(splitHeading(title, o.title)); // React Bits SplitText: the words rise in
+
+  mount(root, h('div', { class: 'home' },
     h('section', { class: 'home-main' },
       modes,
-      h('h1', { class: 'home-title' }, o.title),
+      title,
       h('p', { class: 'lead' }, o.lead),
       action),
-    mode === 'viva' ? proofBlock() : null,
     h('section', { class: 'how', 'aria-labelledby': 'how-title' },
       h('h2', { id: 'how-title' }, 'How it works'),
       h('ol', { class: 'how-steps' }, o.steps.map(([t, d]) => h('li', {}, h('strong', {}, t), h('span', {}, d))))),
@@ -130,34 +143,6 @@ function home() {
       status,
       h('nav', { class: 'footlinks', 'aria-label': 'Help and data' },
         h('a', { href: '#/mic-help' }, 'Mic help'), h('a', { href: '#/privacy' }, 'Privacy and delete my data')))));
-}
-
-/** Prerecorded example beside the intro: a fictional answer, the cited lines, and how each claim held up. */
-function proofBlock() {
-  const box = h('aside', { class: 'proof', 'aria-label': 'Example feedback on a fictional answer', hidden: true });
-  getSample().then((b) => {
-    const ex = b && b.exampleFeedback; const g = ex && ex.grade;
-    const q = g && b.questions.find((x) => x.id === ex.questionId);
-    const file = q && b.files.find((f) => f.path === q.file);
-    if (!file || !g.claims) return;
-    const hot = g.claims.flatMap((c) => c.citations || []).filter((c) => c.file === q.file);
-    const lines = file.lines.slice(q.startLine - 1, q.endLine);
-    const code = h('div', { class: 'codeview' }, h('div', { class: 'cv-body', tabindex: '0', role: 'region', 'aria-label': `${q.file}, lines ${q.startLine} to ${q.endLine}` },
-      lines.map((text, i) => {
-        const n = q.startLine + i;
-        return h('div', { class: 'cv-line' + (hot.some((r) => n >= r.startLine && n <= r.endLine) ? ' hot' : '') },
-          h('span', { class: 'cv-n', 'aria-hidden': 'true' }, n), h('code', {}, text || ' '));
-      })));
-    mount(box,
-      h('p', { class: 'proof-label' }, ex.label || 'Prerecorded example: not your answer'),
-      h('p', { class: 'proof-q' }, q.text),
-      h('blockquote', { class: 'transcript' }, ex.fictionalAnswer),
-      code,
-      h('ul', { class: 'claims' }, g.claims.map((c) => claimItem(c))),
-      h('a', { href: '#/example' }, 'See the full example feedback'));
-    box.hidden = false;
-  }).catch(() => { /* offline: the opener stands alone */ });
-  return box;
 }
 
 // ---- repo confirm ----
@@ -251,9 +236,14 @@ function progressSection(p) {
   return h('section', { class: 'progress-sec', 'aria-labelledby': 'pg-title' },
     h('h2', { id: 'pg-title' }, 'Your progress'),
     h('p', { class: 'muted' }, `From ${p.sessions} finished viva${p.sessions === 1 ? '' : 's'}.${next}`),
-    rated.length ? h('ul', { class: 'skills' }, rated.map((sk) => h('li', {},
-      h('div', { class: 'skill-head' }, h('span', { class: 'skill-name' }, sk.label), h('span', { class: 'skill-count' }, `${sk.strong} of ${sk.answered} explained well`)),
-      h('div', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span', { style: `transform:scaleX(${(sk.strong / sk.answered).toFixed(3)})` }))))) : null,
+    rated.length ? h('ul', { class: 'skills' }, rated.map((sk) => {
+      const strong = h('span', {}, sk.strong);
+      // React Bits CountUp: the number counts up as the bar below it fills.
+      if (!reduceMotion()) track(island(strong, () => import('./bits/CountUp.js'), { to: sk.strong, duration: 1.1 }, pending(strong)));
+      return h('li', {},
+        h('div', { class: 'skill-head' }, h('span', { class: 'skill-name' }, sk.label), h('span', { class: 'skill-count' }, strong, ` of ${sk.answered} explained well`)),
+        h('div', { class: 'skill-bar', 'aria-hidden': 'true' }, h('span', { style: `transform:scaleX(${(sk.strong / sk.answered).toFixed(3)})` })));
+    })) : null,
     p.concepts.length ? [
       h('h3', {}, 'Keeps coming up'),
       h('ul', { class: 'missed' }, p.concepts.map((c) => h('li', {}, h('span', {}, c.name), h('span', { class: 'missed-count' }, `${c.count} ${c.count === 1 ? 'time' : 'times'}`)))),

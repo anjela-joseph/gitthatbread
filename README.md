@@ -185,14 +185,15 @@ npm test       # node:test, no keys or network needed
 npm start      # Node 22.13 or newer; reads ../.env
 ```
 
-Node 22, Express 4 and the built-in `node:sqlite`; vanilla JavaScript in `app/public/` with no build step. Layout:
+Node 22, Express 4 and the built-in `node:sqlite`; vanilla JavaScript in `app/public/` with no build step. A few decorative touches use [React Bits](https://reactbits.dev) components (`app/public/js/bits/`) and a backdrop on the home and Code Viva screens: React Bits Aero Shards on wide screens with WebGPU, otherwise a [Vanta.js](https://www.vantajs.com) fog. Their libraries are pre-bundled into `app/public/vendor/` and committed, so nothing extra runs at deploy time. After changing one of those library versions in `app/package.json`, run `npm run vendor` to rebuild them. Layout:
 
 ```
 docker-compose.yml   app container, plus the optional https (Caddy) profile
 Caddyfile            HTTPS for phones on the LAN
 app/server.js        API routes
 app/src/             config, database, GitHub analysis, grading, speech and LLM providers
-app/public/          the web app (installable PWA)
+app/public/          the web app (installable PWA); vendor/ holds the pre-bundled React, GSAP, Motion, Vanta and vgpu
+app/scripts/         npm run vendor: rebuilds app/public/vendor/
 app/sample/          the bundled sample project and its six questions
 app/test/            tests
 SPEC.md              full behaviour and API spec

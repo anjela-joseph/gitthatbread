@@ -52,6 +52,10 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
   --r-sm: 8px; --r: 10px; --r-card: 14px;
   --tap: 56px;
+  /* home backdrop (js/fx.js). Glow and Vanta FOG: --fx-base matches --bg, --text-3 keeps >= 4.5:1 on all four.
+     React Bits AeroShards: --fx-shard (glass) and --fx-accent (edge light) */
+  --fx-base: #f6f5f2; --fx-low: #f4efe7; --fx-mid: #f9ecd8; --fx-high: #fbe9cd;
+  --fx-shard: #c9a678; --fx-accent: #e09b2d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -65,6 +69,8 @@
     --ok: #5cc97b; --part: #e6b84a; --bad: #f2806f; --unsure: #8db5f7; --none: #a39c91;
     --shadow: 0 1px 2px rgba(0, 0, 0, .35);
     --shadow-dock: 0 -6px 24px rgba(0, 0, 0, .45);
+    --fx-base: #131210; --fx-low: #1b1814; --fx-mid: #271d12; --fx-high: #3a2810;
+    --fx-shard: #8a6a3e; --fx-accent: #eeb04a;
   }
 }
 
@@ -76,9 +82,10 @@ html {
 }
 body {
   margin: 0; min-height: 100vh; min-height: 100dvh;
-  font: 400 var(--t-16)/1.6 var(--f-sans); color: var(--text); background: var(--bg);
+  font: 400 var(--t-16)/1.6 var(--f-sans); color: var(--text); /* background comes from html, so #fx can sit behind body */
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  -webkit-user-select: none; user-select: none; /* page text is not selectable: taps, drags and double-clicks never highlight words */
 }
 h1, h2, h3 { margin: 0; font-family: var(--f-sans); font-weight: 600; color: var(--text); text-wrap: balance; }
 h1 { font-size: var(--t-28); line-height: 1.2; letter-spacing: -.015em; }
@@ -92,6 +99,7 @@ a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1
 a:hover { text-decoration-thickness: 2px; }
 code { font-family: var(--f-mono); }
 button, input, select { font: inherit; color: inherit; }
+input, textarea { -webkit-user-select: text; user-select: text; } /* fields stay selectable, or they can't be edited (iOS won't even type) */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -129,6 +137,21 @@ main {
   padding: var(--sp-5) max(20px, env(safe-area-inset-right)) var(--sp-8) max(20px, env(safe-area-inset-left));
 }
 @media (min-width: 900px) { main { padding-top: var(--sp-7); } }
+
+/* Home backdrop (js/fx.js): a static warm glow under the header, with Vanta's fog fading in over it where it can run */
+#fx {
+  position: absolute; left: 0; right: 0; z-index: -1; display: none; overflow: hidden; pointer-events: none;
+  height: min(880px, 100svh);
+  background:
+    radial-gradient(55% 65% at 80% 20%, var(--fx-high), transparent 70%),
+    radial-gradient(45% 55% at 10% 0%, var(--fx-mid), transparent 70%),
+    var(--fx-base);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent);
+}
+#fx.on { display: block; }
+#fx .fx-layer { position: absolute; inset: 0; }
+#fx .vanta-canvas, #fx .aero-shards-canvas { animation: fx-in 2s ease-out both; }
+@keyframes fx-in { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

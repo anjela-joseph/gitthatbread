@@ -1,12 +1,15 @@
 // Service worker: makes the app installable and lets the screens open offline.
 // Network first for the app's own files (always the latest when online), cached copy when offline.
 // Never cached: /api/* and /healthz (answers, grades, transcripts), other origins, anything but GET.
-const CACHE = 'gtb-shell-v2';
+// /vendor/* (React, GSAP, Motion, Vanta) is left out on purpose: it is large and only decorates, so it is
+// cached on first use instead, and the screens work without it.
+const CACHE = 'gtb-shell-v3';
 const SHELL = [
   '/', '/index.html', '/manifest.webmanifest',
-  '/css/base.css', '/css/components.css', '/css/screens.css',
+  '/css/base.css', '/css/components.css', '/css/bits.css', '/css/screens.css',
   '/js/app.js', '/js/api.js', '/js/codeview.js', '/js/commands.js', '/js/components.js', '/js/dom.js', '/js/idb.js',
   '/js/pitch.js', '/js/recorder.js', '/js/report.js', '/js/stt-live.js', '/js/tts.js', '/js/ui.js', '/js/viva.js', '/js/wav.js', '/js/interviewer.js',
+  '/js/islands.js', '/js/fx.js', '/js/bits/SplitText.js', '/js/bits/SpotlightCard.js', '/js/bits/CountUp.js', '/js/bits/AeroShards.js',
   '/fonts/plex-sans.woff2', '/fonts/plex-mono-400.woff2', '/fonts/plex-mono-500.woff2',
   '/icons/icon-192.png', '/icons/icon-512.png',
 ];

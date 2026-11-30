@@ -4,13 +4,28 @@
   "private": true,
   "description": "Voice-first mock interviewer for campus placements",
   "main": "server.js",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "start": "node --no-warnings server.js",
-    "test": "node --no-warnings --test \"test/*.test.js\""
+    "test": "node --no-warnings --test \"test/*.test.js\"",
+    "vendor": "node scripts/vendor.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",
     "nodemailer": "^6.9.16"
+  },
+  "devDependencies": {
+    "@gsap/react": "^2.1.2",
+    "esbuild": "^0.28.2",
+    "gsap": "^3.15.1",
+    "htm": "^3.1.1",
+    "motion": "^14.14.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.134.0",
+    "vanta": "^0.5.24",
+    "vgpu": "^0.3.1"
   }
 }

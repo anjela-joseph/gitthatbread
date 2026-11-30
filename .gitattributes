@@ -1,3 +1,6 @@
 # The sample project is compared line by line in tests and shown with line numbers:
 # keep it LF on every OS (core.autocrlf would otherwise add carriage returns on Windows).
 app/sample/repo/** text eol=lf
+
+# Pre-bundled browser libraries (npm run vendor): minified output, so no diffs, merges or line-ending changes.
+app/public/vendor/*.js binary linguist-vendored

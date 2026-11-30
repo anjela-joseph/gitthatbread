@@ -6,7 +6,8 @@ import { LiveSTT, sttSupported, LANGS } from './stt-live.js';
 import * as tts from './tts.js';
 import { detectCommand } from './commands.js';
 import { createCodeView, citeLabel } from './codeview.js';
-import { createStepper, reveal } from './components.js';
+import { createStepper } from './components.js';
+import { splitHeading, spotlight } from './islands.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, keywordPanel, verdict, claimItem, VERDICT_LABEL } from './ui.js';
 
 const MIC_LABEL = { idle: 'Tap to answer', speaking: 'Tap to interrupt and answer', recording: 'Tap to stop', busy: 'Please wait' };
@@ -54,14 +55,24 @@ export function runViva({ root, bundle, config, state, go }) {
       quick));
 
   const evidence = h('section', { class: 'evidence', 'aria-labelledby': 'cv-label' }, h('h2', { class: 'evidence-label', id: 'cv-label' }, 'Where this lives in your code'), cv.el);
+  const qCard = h('section', { class: 'q-card', 'aria-label': 'Question' }, qBox, stepper.el);
   let stopCheck = null; // set while the mic check is on screen
 
   mount(root,
     h('div', { class: 'viva' },
       h('div', { class: 'viva-meta' }, h('div', { class: 'viva-prog' }, progress, segbar), langSel),
-      h('section', { class: 'q-card', 'aria-label': 'Question' }, qBox, stepper.el),
+      qCard,
       notice,
       evidence, liveBox, panel, dock));
+  const unspot = spotlight(qCard, 'q-card'); // React Bits SpotlightCard
+
+  // The question heading. Each new question rises in with React Bits SplitText, as the home title does.
+  let unsplit = null;
+  function showQuestion(text, animate = true) {
+    if (unsplit) { unsplit(); unsplit = null; }
+    qBox.classList.remove('bits-pending'); qBox.removeAttribute('aria-label');
+    if (animate) unsplit = splitHeading(qBox, text); else qBox.textContent = text;
+  }
 
   // Space = mic (unless a control has focus, where Space already means "press")
   const onKey = (e) => {
@@ -94,13 +105,13 @@ export function runViva({ root, bundle, config, state, go }) {
 
   // ---- flow ----
   (async function init() {
-    setPhase('busy'); qBox.textContent = 'Starting…'; stepper.set(-1, 'Getting your first question ready…');
+    setPhase('busy'); showQuestion('Starting…', false); stepper.set(-1, 'Getting your first question ready…');
     try { sessionId = (await api.createSession('viva', bundle.repoKey)).sessionId; }
     catch (e) { mount(panel, errBox(e, init)); return; }
     clear(panel);
     if (!micChecked()) {
       evidence.hidden = true; dock.hidden = true;
-      reveal(qBox, 'Quick check before your first question');
+      showQuestion('Quick check before your first question');
       stepper.set(-1, 'Make sure the app can hear you, then start.');
       await micCheck();
       if (!alive) return;
@@ -187,7 +198,7 @@ export function runViva({ root, bundle, config, state, go }) {
     kind = 'main'; retried = false; promptText = q.text;
     progress.textContent = `Question ${qi + 1} of ${bundle.questions.length}`;
     clear(segbar); bundle.questions.forEach((_, i) => segbar.append(h('i', { class: i < qi ? 'done' : i === qi ? 'cur' : '' })));
-    reveal(qBox, q.text); note(null); liveBox.textContent = ''; clear(panel);
+    showQuestion(q.text); note(null); liveBox.textContent = ''; clear(panel);
     cv.show(q.file, [q]);
     say(`Question ${qi + 1}. ${q.text}`);
     await speakPrompt(promptText, 1.0, token);
@@ -353,7 +364,7 @@ export function runViva({ root, bundle, config, state, go }) {
     say(`Result: ${VERDICT_LABEL[r.verdict] || r.verdict}. ${r.feedback || ''}`);
     if (r.followUp && !followUpUsed && !isFU) { // exactly one follow-up per session
       followUpUsed = true; kind = 'followup'; promptText = r.followUp;
-      reveal(qBox, r.followUp);
+      showQuestion(r.followUp);
       panel.firstChild.append(h('div', { class: 'followup' }, h('p', { class: 'muted' }, 'Follow-up question'), h('strong', {}, r.followUp),
         h('p', { class: 'muted small' }, 'Tap the mic to answer it.')));
       speakPrompt(r.followUp, 1.0);
@@ -416,6 +427,8 @@ export function runViva({ root, bundle, config, state, go }) {
 
   return function cleanup() {
     alive = false; askToken++;
+    if (unsplit) unsplit();
+    unspot();
     if (stopCheck) stopCheck();
     document.removeEventListener('keydown', onKey);
     if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();
