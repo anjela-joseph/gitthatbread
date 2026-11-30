@@ -2,8 +2,8 @@
 //   1. React Bits AeroShards: glass shards streaming down the right margin, beside the example card (WebGPU,
 //      screens 960 px and wider; on narrower screens the ribbons would run through the text)
 //   2. Vanta FOG: a slow warm haze (WebGL): phones, tablets, and when WebGPU is missing or fails to start
-//   3. the static CSS glow #fx always shows underneath
-// Skipped for reduced motion, Save-Data, slow connections and low-memory devices (the glow stays). It keeps
+//   3. nothing: the page's paper texture (base.css) on its own
+// Skipped for reduced motion, Save-Data, slow connections and low-memory devices (the paper stays). It keeps
 // running from home into the viva, and is torn down on every other screen to give back the GPU and battery.
 import { island } from './islands.js';
 
@@ -70,7 +70,7 @@ function startFog() {
         speed: 0.7, zoom: 0.75, blurFactor: 0.6,
         scale: 2, scaleMobile: 4, // render at half (phones: quarter) resolution: invisible on a blur, far cheaper
       });
-    } catch (e) { console.warn('[fx] no WebGL either, keeping the static glow:', e); }
+    } catch (e) { console.warn('[fx] no WebGL either, keeping the plain paper:', e); }
   }).catch(() => {});
 }
 

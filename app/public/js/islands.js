@@ -79,6 +79,21 @@ export function splitHeading(el, text) {
 }
 
 /**
+ * React Bits RubberSegment in place of a plain .seg button group: the highlight slides and stretches to the
+ * chosen option. `el` wraps the plain group (class seg-wrap) and is replaced by it; arrow keys, Home/End and
+ * screen readers get a radio group. It keeps its own selection; onChange(value) reports each pick.
+ * items: [{ value, label }]. Returns dispose().
+ */
+export function segment(el, { items, value, label, onChange, onReady }) {
+  if (reduceMotion()) return noop;
+  return island(el, () => import('./bits/RubberSegment.js'), {
+    items, defaultValue: value, onChange, 'aria-label': label,
+    size: 'lg', radius: 12, inset: 4,
+    trackColor: 'var(--sunken)', thumbColor: 'var(--surface)', textColor: 'var(--text-2)', activeTextColor: 'var(--text)',
+  }, { onReady });
+}
+
+/**
  * React Bits SpotlightCard around an existing card: a soft amber light follows the pointer (or keyboard
  * focus) across it. The card's children move inside; `cardClass` gives the inner card the card's look,
  * and the outer element gets .lit (CSS turns it into a plain frame). Returns dispose().

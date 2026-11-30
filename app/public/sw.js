@@ -10,6 +10,7 @@ const SHELL = [
   '/js/app.js', '/js/api.js', '/js/codeview.js', '/js/commands.js', '/js/components.js', '/js/dom.js', '/js/idb.js',
   '/js/pitch.js', '/js/recorder.js', '/js/report.js', '/js/stt-live.js', '/js/tts.js', '/js/ui.js', '/js/viva.js', '/js/wav.js', '/js/interviewer.js',
   '/js/islands.js', '/js/fx.js', '/js/bits/SplitText.js', '/js/bits/SpotlightCard.js', '/js/bits/CountUp.js', '/js/bits/AeroShards.js',
+  '/js/bits/HoldButton.js', '/js/bits/LatticeLoader.js', '/js/bits/RubberSegment.js',
   '/fonts/plex-sans.woff2', '/fonts/plex-mono-400.woff2', '/fonts/plex-mono-500.woff2',
   '/icons/icon-192.png', '/icons/icon-512.png',
 ];

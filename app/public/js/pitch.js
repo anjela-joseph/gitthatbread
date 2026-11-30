@@ -7,6 +7,7 @@ import * as tts from './tts.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, chip } from './ui.js';
 import { countUp } from './components.js';
 import { createInterviewer } from './interviewer.js';
+import { segment } from './islands.js';
 
 export const PITCH_PROMPT = 'Who is your project for, and how does it help them?';
 
@@ -34,6 +35,7 @@ export function analyzeText(text, durationSec) {
 export function runPitch({ root, config, state, go }) {
   let alive = true; let rec = null; let live = null; let liveText = '';
   let windowSec = 15; let cued = false;
+  let unseg = null; // dispose() of the length switch's RubberSegment island
   let iv = null; // on-screen interviewer; null until its clips load (or when none are installed)
   const attempts = state.attempts || (state.attempts = []);
 
@@ -62,12 +64,18 @@ export function runPitch({ root, config, state, go }) {
 
   // ---- screens ----
   function home() {
+    if (unseg) { unseg(); unseg = null; }
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Pitch length' },
       [15, 30].map((s) => h('button', { class: 'seg-btn' + (s === windowSec ? ' on' : ''), type: 'button', 'aria-pressed': s === windowSec ? 'true' : 'false', onclick: () => { windowSec = s; home(); } }, `${s} seconds`)));
+    const segWrap = h('div', { class: 'seg-wrap' }, seg);
+    // React Bits RubberSegment: the highlight slides between 15 and 30 seconds. Nothing else on this
+    // screen depends on the length, so a pick only records it.
+    unseg = segment(segWrap, { items: [15, 30].map((s) => ({ value: s, label: `${s} seconds` })), value: windowSec, label: 'Pitch length',
+      onChange: (s) => { windowSec = s; } });
     const langSel = h('select', { id: 'pitch-lang', onchange: (e) => { state.lang = e.target.value; } },
       LANGS.map(([v, t]) => h('option', { value: v, selected: v === state.lang }, t)));
     mount(stage, h('section', { class: 'sheet' },
-      h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'pitch-len' }, 'Length'), seg),
+      h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'pitch-len' }, 'Length'), segWrap),
       h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'pitch-lang' }, 'Language you will speak'), langSel),
       h('button', { class: 'btn primary big loaf wide', type: 'button', onclick: start }, icon('mic'), 'Start')));
     seg.setAttribute('aria-labelledby', 'pitch-len');
@@ -358,7 +366,7 @@ export function runPitch({ root, config, state, go }) {
   }
 
   return function cleanup() {
-    alive = false; if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();
+    alive = false; if (unseg) unseg(); if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();
     exitLive();
     if (iv) iv.destroy();
   };

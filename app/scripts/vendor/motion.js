@@ -1,2 +1,2 @@
-// The parts of Motion that React Bits CountUp uses. Shares the React chunk with react.js.
-export { animate, cubicBezier, useInView } from 'motion/react';
+// The parts of Motion the React Bits components use (CountUp, RubberSegment). Shares the React chunk with react.js.
+export { animate, cubicBezier, motion, useInView, useMotionValue, useReducedMotion, useTransform } from 'motion/react';

@@ -96,6 +96,9 @@
 .facts li::before { content: ""; position: absolute; left: 6px; top: .6em; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .danger-zone { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
 .danger-zone > h2 { color: var(--bad); }
+/* React Bits HoldButton (privacy): full tap height, outlined like .btn.danger */
+.danger-zone .hold-button { height: var(--tap); outline: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); outline-offset: -1px; }
+.danger-zone .hold-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---- viva ---- */
 .viva { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 46rem; margin: 0 auto; padding-bottom: 260px; }
@@ -122,6 +125,7 @@
 .live { color: var(--text-2); font-size: var(--t-16); line-height: 1.55; padding-left: var(--sp-4); border-left: 2px solid var(--rec); }
 .live:empty { display: none; }
 .panel { display: flex; flex-direction: column; gap: var(--sp-4); }
+.wait { display: flex; align-items: center; min-height: 44px; color: var(--text-2); } /* viva "still working" row (LatticeLoader) */
 .panel:empty { display: none; }
 .followup { display: flex; flex-direction: column; gap: 4px; padding-top: var(--sp-4); border-top: 1px solid var(--line); }
 .followup strong { font: 600 var(--t-18)/1.4 var(--f-sans); }

@@ -7,7 +7,7 @@ import { runViva } from './viva.js';
 import { runPitch } from './pitch.js';
 import { renderReport, renderExample } from './report.js';
 import { resumePending, micErrorPanel } from './ui.js';
-import { island, pending, reduceMotion, splitHeading } from './islands.js';
+import { island, pending, reduceMotion, segment, splitHeading } from './islands.js';
 import * as fx from './fx.js';
 
 const root = document.getElementById('app');
@@ -37,6 +37,7 @@ async function loadSample() {
 async function route() {
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
   disposeIslands();
+  disposeModeSwitch();
   fx.stop(); // home and viva start it again in the same tick, so the backdrop keeps running between them
   tts.cancel();
   const [, path = '', arg] = (location.hash || '#/').slice(1).split('/');
@@ -80,6 +81,32 @@ const OPENERS = {
   },
 };
 
+// Code Viva / HR Pitch switch. Once React Bits RubberSegment is up, the same element is reused when home
+// re-renders, so its highlight slides across while the rest of home changes. Rebuilt on route changes.
+const MODES = [{ value: 'viva', label: 'Code Viva' }, { value: 'pitch', label: 'HR Pitch' }];
+let modeSw = null; // { el, live, dispose }
+function disposeModeSwitch() { if (modeSw) { modeSw.dispose(); modeSw = null; } }
+function pickMode(m) {
+  if (state.mode === m) return;
+  state.mode = m;
+  const focused = modeSw && modeSw.el.contains(document.activeElement) ? document.activeElement : null;
+  home();
+  if (focused && focused.isConnected) focused.focus(); // re-rendering moves the switch; keyboard users keep their place
+}
+function modeSwitch() {
+  if (modeSw && modeSw.live) return modeSw.el;
+  disposeModeSwitch();
+  const plain = h('div', { class: 'seg', role: 'group', 'aria-label': 'Interview type' },
+    MODES.map(({ value, label }) => h('button', { class: 'seg-btn' + (state.mode === value ? ' on' : ''), type: 'button',
+      'aria-pressed': state.mode === value ? 'true' : 'false', onclick: () => pickMode(value) }, label)));
+  const sw = { el: h('div', { class: 'seg-wrap modes' }, plain), live: false };
+  sw.dispose = segment(sw.el, { items: MODES, value: state.mode, label: 'Interview type',
+    onChange: (m) => setTimeout(() => pickMode(m)), // after the click finishes, so the slide starts first
+    onReady: () => { sw.live = true; } });
+  modeSw = sw;
+  return sw.el;
+}
+
 function home() {
   const { config, mode } = state;
   const o = OPENERS[mode];
@@ -87,9 +114,7 @@ function home() {
   fx.start();
   const err = h('div', { class: 'errslot', role: 'alert' });
   const urlIn = h('input', { type: 'url', id: 'repo', placeholder: 'https://github.com/owner/repo', autocomplete: 'off', inputmode: 'url' });
-  const modes = h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Interview type' },
-    ['viva', 'pitch'].map((m) => h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), type: 'button', 'aria-pressed': mode === m ? 'true' : 'false',
-      onclick: () => { if (state.mode !== m) { state.mode = m; home(); } } }, m === 'viva' ? 'Code Viva' : 'HR Pitch')));
+  const modes = modeSwitch();
 
   const sampleBtn = h('button', { class: 'btn primary big', type: 'button', onclick: async (e) => {
     const btn = e.currentTarget; btn.disabled = true; mount(err);
@@ -273,10 +298,23 @@ const repoLabel = (key) => { if (!key) return ''; const [name, rest = ''] = Stri
 // ---- privacy ----
 function privacyView() {
   const out = h('p', { role: 'status' });
-  const sure = h('button', { class: 'btn danger', type: 'button', hidden: true, onclick: async () => {
+  const deleteEverything = async () => {
     try { await api.deleteAll(); await idb.clearRecordings(); await idb.clearPending(); state.report = null; state.attempts = []; mount(out, 'Everything was deleted from the server and this device.'); sure.hidden = true; }
     catch (x) { mount(out, errorText(x)); }
-  } }, 'Yes, delete everything');
+  };
+  const sure = h('button', { class: 'btn danger', type: 'button', hidden: true, onclick: deleteEverything }, 'Yes, delete everything');
+  const actions = h('div', { class: 'actions' },
+    h('button', { class: 'btn danger', type: 'button', onclick: () => { sure.hidden = false; sure.focus(); } }, 'Delete all my data'), sure);
+  // React Bits HoldButton: one button you press and hold for 2 seconds (Enter or Space on a keyboard) instead
+  // of the two-click confirm above, which stays as the fallback.
+  if (!reduceMotion()) {
+    track(island(actions, () => import('./bits/HoldButton.js'), {
+      children: 'Hold to delete everything', doneLabel: 'Deleting…', size: 'lg', radius: 10, holdTime: 2000, resetAfter: 1600,
+      backgroundColor: 'var(--surface)', textColor: 'var(--bad)', fillColor: 'var(--bad)', fillTextColor: 'var(--on-rec)',
+      onHold: deleteEverything,
+      onTap: () => mount(out, 'Keep holding the button for 2 seconds to delete everything.'),
+    }));
+  }
   // Which outside services get the user's data comes from the server's configured providers (not today's caps).
   const procs = state.config.processors;
   const outside = !Array.isArray(procs)
@@ -297,8 +335,7 @@ function privacyView() {
     h('section', { class: 'sheet danger-zone' },
       h('h2', {}, 'Delete everything'),
       h('p', { class: 'muted' }, 'Removes every session, transcript and grade from the server, and every recording from this device. This cannot be undone.'),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn danger', type: 'button', onclick: () => { sure.hidden = false; sure.focus(); } }, 'Delete all my data'), sure),
+      actions,
       out),
     h('nav', { class: 'footlinks', 'aria-label': 'Privacy links' }, h('a', { href: '#/history' }, 'Delete single sessions in History'), h('a', { href: '#/' }, 'Home'))));
 }

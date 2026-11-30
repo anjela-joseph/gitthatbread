@@ -7,7 +7,7 @@ import * as tts from './tts.js';
 import { detectCommand } from './commands.js';
 import { createCodeView, citeLabel } from './codeview.js';
 import { createStepper } from './components.js';
-import { splitHeading, spotlight } from './islands.js';
+import { island, reduceMotion, splitHeading, spotlight } from './islands.js';
 import { micErrorPanel, confirmPanel, captureTranscript, gradeWithPending, keywordPanel, verdict, claimItem, VERDICT_LABEL } from './ui.js';
 
 const MIC_LABEL = { idle: 'Tap to answer', speaking: 'Tap to interrupt and answer', recording: 'Tap to stop', busy: 'Please wait' };
@@ -56,15 +56,34 @@ export function runViva({ root, bundle, config, state, go }) {
 
   const evidence = h('section', { class: 'evidence', 'aria-labelledby': 'cv-label' }, h('h2', { class: 'evidence-label', id: 'cv-label' }, 'Where this lives in your code'), cv.el);
   const qCard = h('section', { class: 'q-card', 'aria-label': 'Question' }, qBox, stepper.el);
+  const waitSlot = h('div', { class: 'wait', hidden: true });
   let stopCheck = null; // set while the mic check is on screen
 
   mount(root,
     h('div', { class: 'viva' },
       h('div', { class: 'viva-meta' }, h('div', { class: 'viva-prog' }, progress, segbar), langSel),
       qCard,
+      waitSlot, // right under the question, where it is seen without scrolling past the code
       notice,
       evidence, liveBox, panel, dock));
   const unspot = spotlight(qCard, 'q-card'); // React Bits SpotlightCard
+
+  // The slow steps (turning speech into text, then checking it against the code) show a "still working" row:
+  // React Bits LatticeLoader with a stopwatch, or the plain line if it can't load.
+  let unwait = null;
+  function showWait(text) {
+    hideWait();
+    mount(waitSlot, h('p', { class: 'muted' }, `${text}…`));
+    waitSlot.hidden = false;
+    if (!reduceMotion()) {
+      unwait = island(waitSlot, () => import('./bits/LatticeLoader.js'),
+        { label: text, color: 'var(--text-2)', doneColor: 'var(--ok)', errorColor: 'var(--bad)', fontSize: 15, cellSize: 5 });
+    }
+  }
+  function hideWait() {
+    if (unwait) { unwait(); unwait = null; }
+    waitSlot.hidden = true; clear(waitSlot);
+  }
 
   // The question heading. Each new question rises in with React Bits SplitText, as the home title does.
   let unsplit = null;
@@ -257,7 +276,9 @@ export function runViva({ root, bundle, config, state, go }) {
 
     const turnId = uuid();
     say('Transcribing'); stepper.set(2, 'Turning your answer into text…');
+    showWait('Transcribing your answer');
     const cap = await captureTranscript({ turnId, blob, kind: 'viva', lang: state.lang, liveText: spokenLive || liveText, config, repoKey: bundle.repoKey });
+    hideWait();
     if (!alive) return;
     liveBox.textContent = '';
 
@@ -288,11 +309,12 @@ export function runViva({ root, bundle, config, state, go }) {
     if (!config.llm && !bundle.sample) return compare(turnId, transcript);
     say('Grading');
     stepper.set(3, 'Checking your answer against the code…');
-    mount(panel, h('p', { class: 'muted' }, 'Checking your answer against the code…'));
+    showWait('Checking against your code');
     const payload = gp(turnId, transcript, isFU);
     let r;
     try { r = await gradeWithPending(turnId, 'viva', payload, () => api.grade(turnId, payload)); }
-    catch (e) { mount(panel, errBox(e, () => keep(turnId, transcript, durationSec))); setPhase('idle'); return; }
+    catch (e) { hideWait(); mount(panel, errBox(e, () => keep(turnId, transcript, durationSec))); setPhase('idle'); return; }
+    hideWait();
     if (!alive) return;
     if (!r || r.available === false) return compare(turnId, transcript);
     finishTurn({ turnId, transcript, result: r, isFU });
@@ -429,6 +451,7 @@ export function runViva({ root, bundle, config, state, go }) {
     alive = false; askToken++;
     if (unsplit) unsplit();
     unspot();
+    hideWait();
     if (stopCheck) stopCheck();
     document.removeEventListener('keydown', onKey);
     if (rec) rec.cancel(); if (live) live.stop(); tts.cancel();

@@ -52,7 +52,7 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
   --r-sm: 8px; --r: 10px; --r-card: 14px;
   --tap: 56px;
-  /* home backdrop (js/fx.js). Glow and Vanta FOG: --fx-base matches --bg, --text-3 keeps >= 4.5:1 on all four.
+  /* home backdrop (js/fx.js). Vanta FOG: --fx-base matches --bg, --text-3 keeps >= 4.5:1 on all four.
      React Bits AeroShards: --fx-shard (glass) and --fx-accent (edge light) */
   --fx-base: #f6f5f2; --fx-low: #f4efe7; --fx-mid: #f9ecd8; --fx-high: #fbe9cd;
   --fx-shard: #c9a678; --fx-accent: #e09b2d;
@@ -85,8 +85,7 @@ body {
   font: 400 var(--t-16)/1.6 var(--f-sans); color: var(--text); /* background comes from html, so #fx can sit behind body */
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-  -webkit-user-select: none; user-select: none; /* page text is not selectable: taps, drags and double-clicks never highlight words */
-}
+  -webkit-user-select: none; user-select: none; /* page text is not selectable: taps, drags and double-clicks never highlight words */}
 h1, h2, h3 { margin: 0; font-family: var(--f-sans); font-weight: 600; color: var(--text); text-wrap: balance; }
 h1 { font-size: var(--t-28); line-height: 1.2; letter-spacing: -.015em; }
 h2 { font-size: var(--t-21); line-height: 1.3; letter-spacing: -.01em; }
@@ -113,7 +112,7 @@ input, textarea { -webkit-user-select: text; user-select: text; } /* fields stay
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
   min-height: 60px; padding: 0 max(var(--sp-3), env(safe-area-inset-right)) 0 max(var(--sp-4), env(safe-area-inset-left));
-  background: var(--surface); border-bottom: 1px solid var(--line);
+  /* no bar: the brand and links sit straight on the page's paper, like the rest of it */
 }
 .brand {
   display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap);
@@ -121,7 +120,7 @@ input, textarea { -webkit-user-select: text; user-select: text; } /* fields stay
 }
 .brand:hover { color: var(--text); }
 .brand .loaf { width: 28px; height: 21px; color: var(--brand); flex: none; }
-.brand .loaf .score { stroke: var(--surface); }
+.brand .loaf .score { stroke: var(--bg); } /* the loaf's score marks read as cuts showing the page behind */
 .topnav { display: flex; align-items: center; }
 .topnav a, .topnav .linkbtn {
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--sp-3);
@@ -138,17 +137,35 @@ main {
 }
 @media (min-width: 900px) { main { padding-top: var(--sp-7); } }
 
-/* Home backdrop (js/fx.js): a static warm glow under the header, with Vanta's fog fading in over it where it can run */
+/* Home and viva backdrop (js/fx.js): AeroShards or Vanta fog; with neither, the paper below shows on its own */
 #fx {
-  position: absolute; left: 0; right: 0; z-index: -1; display: none; overflow: hidden; pointer-events: none;
+  position: absolute; left: 0; right: 0; z-index: -2; display: none; overflow: hidden; pointer-events: none;
   height: min(880px, 100svh);
-  background:
-    radial-gradient(55% 65% at 80% 20%, var(--fx-high), transparent 70%),
-    radial-gradient(45% 55% at 10% 0%, var(--fx-mid), transparent 70%),
-    var(--fx-base);
-  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent);
+  /* faded in at the top too: the header has no bar, so the backdrop must not start at a hard edge under it */
+  -webkit-mask-image: linear-gradient(transparent, #000 96px, #000 45%, transparent);
+  mask-image: linear-gradient(transparent, #000 96px, #000 45%, transparent);
 }
 #fx.on { display: block; }
+
+/* Paper: the page is a warm sheet (fine grain plus soft mottling), not a flat colour. Generated SVG noise, so
+   nothing is downloaded; fixed under all content and over #fx, so the backdrop reads as printed on it too. */
+:root {
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .2 0 0 0 0 .1 0 0 0 1.5 -.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --paper-mottle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55 0 0 0 0 .4 0 0 0 0 .22 0 0 0 .5 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  --paper-opacity: .5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .92 0 0 0 0 .8 0 0 0 1.5 -.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+    --paper-mottle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .95 0 0 0 0 .8 0 0 0 0 .6 0 0 0 .5 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+    --paper-opacity: .22;
+  }
+}
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--paper-grain), var(--paper-mottle);
+  opacity: var(--paper-opacity);
+}
 #fx .fx-layer { position: absolute; inset: 0; }
 #fx .vanta-canvas, #fx .aero-shards-canvas { animation: fx-in 2s ease-out both; }
 @keyframes fx-in { from { opacity: 0; } }
