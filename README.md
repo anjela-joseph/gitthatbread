@@ -76,6 +76,7 @@ Check what is switched on with `curl http://localhost:3000/healthz` (no secrets 
 | `DAILY_LLM_CALLS_CAP` | `300` | AI grading calls per day for the whole server. |
 | `DAILY_STT_SECONDS_CAP` | `3600` | Seconds of audio sent to speech services per day. |
 | `RATE_LIMIT_PER_MIN` | `30` | Requests per minute per IP address. |
+| `TRUST_PROXY` | private networks | Which proxies to believe about the visitor's IP and https. Set `2` on Railway, or every visitor shares one rate limit. |
 | `SMTP_URL` | empty | Turns on email magic-link login. Without it everyone is a guest, identified by a browser cookie. |
 | `MAIL_FROM` | `GitThatBread <no-reply@localhost>` | Sender of login emails. |
 | `PUBLIC_URL` | empty | Base URL inside login links, e.g. `https://192.168.1.20`. |
@@ -119,6 +120,30 @@ and open http://localhost:3000 in Chrome on the phone.
 5. Open **https://192.168.1.20** on the phone.
 
 If the phone cannot connect, allow Docker through the computer's firewall for private networks.
+
+## Put it online (Railway)
+
+Hosted, anyone with the link can use the app on any phone (Railway serves it over HTTPS), with no keys or setup of their own. Everyone shares your keys, so the daily caps above protect your quota.
+
+One-time setup with the Railway CLI (`npm i -g @railway/cli`), run inside `app/`:
+
+```sh
+railway login
+railway init --name gitthatbread
+railway add --service gitthatbread
+railway service link gitthatbread
+railway volume add --mount-path /data
+railway variable set --skip-deploys RAILWAY_RUN_UID=0 TRUST_PROXY=2 PORT=3000
+railway up
+railway domain --port 3000
+```
+
+- On Windows Git Bash, start the `volume add` line with `MSYS_NO_PATHCONV=1`, or `/data` is rewritten to a Windows path.
+- Add the settings from your `.env` under **Variables** in the Railway dashboard. For keys from the terminal, use `railway variable set --stdin LLM_API_KEY` and paste the key, so it stays out of your shell history.
+- The volume keeps sessions, progress and daily caps across restarts. `RAILWAY_RUN_UID=0` lets the app write to it, because Railway mounts volumes as root. `TRUST_PROXY=2` matches Railway's two proxy hops; without it every visitor shares one rate limit.
+- Optional: set **Settings → Deploy → Healthcheck Path** to `/healthz`, so a broken deploy never replaces a working one.
+
+To deploy changes later, run `railway up` from `app/`. `.railwayignore` keeps your local database and `node_modules` out of the upload.
 
 ## HR Pitch interviewer video
 

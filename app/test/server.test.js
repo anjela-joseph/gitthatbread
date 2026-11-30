@@ -180,3 +180,27 @@ test('progress: skills and most-missed concepts across finished vivas, owner onl
     assert.deepStrictEqual((await stranger('GET', '/api/progress')).data, { sessions: 0, skills: [], concepts: [] });
   } finally { await s.close(); }
 });
+
+test('TRUST_PROXY: hop count picks the visitor IP for rate limits and marks cookies Secure', async () => {
+  const { loadConfig } = require('../src/config');
+  assert.strictEqual(loadConfig({}).trustProxy, 'loopback, linklocal, uniquelocal');
+  assert.strictEqual(loadConfig({ TRUST_PROXY: '2' }).trustProxy, 2);
+  assert.strictEqual(loadConfig({ TRUST_PROXY: '10.0.0.0/8' }).trustProxy, '10.0.0.0/8');
+  // Two visitors behind the same edge proxy: "visitor, edge" as a two-hop host (e.g. Railway) sends it.
+  const via = (visitor) => ({ 'x-forwarded-for': `${visitor}, 203.0.113.50`, 'x-forwarded-proto': 'https' });
+  const hit = (s, visitor) => fetch(s.base + '/api/config', { headers: via(visitor) });
+  const twoHop = await startServer({ env: { RATE_LIMIT_PER_MIN: '1', TRUST_PROXY: '2' } });
+  try {
+    const a = await hit(twoHop, '198.51.100.1');
+    assert.strictEqual(a.status, 200);
+    assert.match(a.headers.getSetCookie().join(';'), /; Secure/);
+    assert.strictEqual((await hit(twoHop, '198.51.100.2')).status, 200);
+    assert.strictEqual((await hit(twoHop, '198.51.100.1')).status, 429);
+  } finally { await twoHop.close(); }
+  // Default setting stops at the first public address (the edge), so both visitors share one limit.
+  const dflt = await startServer({ env: { RATE_LIMIT_PER_MIN: '1' } });
+  try {
+    assert.strictEqual((await hit(dflt, '198.51.100.1')).status, 200);
+    assert.strictEqual((await hit(dflt, '198.51.100.2')).status, 429);
+  } finally { await dflt.close(); }
+});

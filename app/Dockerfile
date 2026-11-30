@@ -6,6 +6,5 @@ RUN npm ci --omit=dev
 COPY . .
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
-VOLUME /data
 EXPOSE 3000
 CMD ["node", "--no-warnings", "server.js"]

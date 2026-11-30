@@ -10,6 +10,14 @@ function num(v, d) {
   return v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? n : d;
 }
 
+// Express "trust proxy": which proxies to believe about the visitor's IP and https. A hop count ("2") or a
+// comma-separated list of addresses/subnets. Default trusts private-network proxies (Docker, Caddy).
+function trustProxy(v) {
+  const s = str(v);
+  if (!s) return 'loopback, linklocal, uniquelocal';
+  return /^\d+$/.test(s) ? Number(s) : s;
+}
+
 // Default model per provider; openai_compat falls back to a known free-tier model by base URL host.
 function defaultModel(provider, baseUrl) {
   if (provider === 'anthropic') return 'claude-haiku-5-5';
@@ -51,6 +59,7 @@ function loadConfig(env = process.env) {
     llmPromptChars: num(env.LLM_PROMPT_CHARS, 0), // 0 = built-in sizes; set lower for small free-tier token limits
     dailySttSecondsCap: num(env.DAILY_STT_SECONDS_CAP, 3600),
     rateLimitPerMin: num(env.RATE_LIMIT_PER_MIN, 30),
+    trustProxy: trustProxy(env.TRUST_PROXY),
     smtpUrl: str(env.SMTP_URL),
     mailFrom: str(env.MAIL_FROM, 'GitThatBread <no-reply@localhost>'),
     publicUrl: str(env.PUBLIC_URL).replace(/\/+$/, ''),
